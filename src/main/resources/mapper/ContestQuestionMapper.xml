@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.sjdddd.sojbackend.mapper.ContestQuestionMapper">
+
+    <resultMap id="BaseResultMap" type="com.sjdddd.sojbackend.model.entity.ContestQuestion">
+        <id property="id" column="id" jdbcType="BIGINT"/>
+        <result property="contestId" column="contestId" jdbcType="BIGINT"/>
+        <result property="questionId" column="questionId" jdbcType="BIGINT"/>
+        <result property="sortOrder" column="sortOrder" jdbcType="INTEGER"/>
+        <result property="score" column="score" jdbcType="INTEGER"/>
+        <result property="createTime" column="createTime" jdbcType="TIMESTAMP"/>
+        <result property="updateTime" column="updateTime" jdbcType="TIMESTAMP"/>
+        <result property="isDelete" column="isDelete" jdbcType="TINYINT"/>
+    </resultMap>
+
+    <sql id="Base_Column_List">
+        id, contestId, questionId, sortOrder, score, createTime, updateTime, isDelete
+    </sql>
+
+    <select id="selectByContestId" resultMap="BaseResultMap">
+        SELECT
+        <include refid="Base_Column_List"/>
+        FROM contest_question
+        WHERE contestId = #{contestId} AND isDelete = 0
+        ORDER BY sortOrder ASC
+    </select>
+
+    <select id="selectByQuestionId" resultMap="BaseResultMap">
+        SELECT
+        <include refid="Base_Column_List"/>
+        FROM contest_question
+        WHERE questionId = #{questionId} AND isDelete = 0
+        ORDER BY createTime DESC
+    </select>
+
+    <insert id="batchInsert">
+        INSERT INTO contest_question (id, contestId, questionId, sortOrder, score, createTime, updateTime, isDelete)
+        VALUES
+        <foreach collection="list" item="item" separator=",">
+            (#{item.id}, #{item.contestId}, #{item.questionId}, #{item.sortOrder},
+             #{item.score}, #{item.createTime}, #{item.updateTime}, #{item.isDelete})
+        </foreach>
+    </insert>
+
+    <delete id="deleteByContestId">
+        UPDATE contest_question
+        SET isDelete = 1, updateTime = NOW()
+        WHERE contestId = #{contestId}
+    </delete>
+
+    <select id="countByContestId" resultType="java.lang.Integer">
+        SELECT COUNT(*)
+        FROM contest_question
+        WHERE contestId = #{contestId} AND isDelete = 0
+    </select>
+
+    <select id="existsInContest" resultType="java.lang.Boolean">
+        SELECT COUNT(*) > 0
+        FROM contest_question
+        WHERE contestId = #{contestId} AND questionId = #{questionId} AND isDelete = 0
+    </select>
+
+    <select id="getMaxOrderByContestId" resultType="java.lang.Integer">
+        SELECT IFNULL(MAX(sortOrder), 0)
+        FROM contest_question
+        WHERE contestId = #{contestId} AND isDelete = 0
+    </select>
+
+</mapper>

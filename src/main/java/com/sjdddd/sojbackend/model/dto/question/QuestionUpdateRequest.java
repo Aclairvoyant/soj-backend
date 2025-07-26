@@ -53,5 +53,20 @@ public class QuestionUpdateRequest implements Serializable {
      */
     private JudgeConfig judgeConfig;
 
+    /**
+     * 是否公开：0-私有，1-公开
+     */
+    private Integer isPublic;
+
+    /**
+     * 题目来源
+     */
+    private String source;
+
+    /**
+     * 是否仅限比赛：0-否，1-是
+     */
+    private Integer contestOnly;
+
     private static final long serialVersionUID = 1L;
 }

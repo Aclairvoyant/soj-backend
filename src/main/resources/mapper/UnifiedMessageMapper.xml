@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.sjdddd.sojbackend.mapper.UnifiedMessageMapper">
+
+    <resultMap id="BaseResultMap" type="com.sjdddd.sojbackend.model.entity.UnifiedMessage">
+            <id property="id" column="id" jdbcType="BIGINT"/>
+            <result property="message_type" column="message_type" jdbcType="VARCHAR"/>
+            <result property="category" column="category" jdbcType="VARCHAR"/>
+            <result property="priority" column="priority" jdbcType="TINYINT"/>
+            <result property="sender_id" column="sender_id" jdbcType="BIGINT"/>
+            <result property="recipient_id" column="recipient_id" jdbcType="BIGINT"/>
+            <result property="title" column="title" jdbcType="VARCHAR"/>
+            <result property="content" column="content" jdbcType="VARCHAR"/>
+            <result property="template_id" column="template_id" jdbcType="BIGINT"/>
+            <result property="template_data" column="template_data" jdbcType="OTHER"/>
+            <result property="source_type" column="source_type" jdbcType="VARCHAR"/>
+            <result property="source_id" column="source_id" jdbcType="BIGINT"/>
+            <result property="url" column="url" jdbcType="VARCHAR"/>
+            <result property="status" column="status" jdbcType="TINYINT"/>
+            <result property="is_realtime" column="is_realtime" jdbcType="TINYINT"/>
+            <result property="aggregate_key" column="aggregate_key" jdbcType="VARCHAR"/>
+            <result property="aggregate_count" column="aggregate_count" jdbcType="INTEGER"/>
+            <result property="create_time" column="create_time" jdbcType="TIMESTAMP"/>
+            <result property="read_time" column="read_time" jdbcType="TIMESTAMP"/>
+            <result property="expire_time" column="expire_time" jdbcType="TIMESTAMP"/>
+            <result property="update_time" column="update_time" jdbcType="TIMESTAMP"/>
+            <result property="is_delete" column="is_delete" jdbcType="TINYINT"/>
+    </resultMap>
+
+    <sql id="Base_Column_List">
+        id,message_type,category,
+        priority,sender_id,recipient_id,
+        title,content,template_id,
+        template_data,source_type,source_id,
+        url,status,is_realtime,
+        aggregate_key,aggregate_count,create_time,
+        read_time,expire_time,update_time,
+        is_delete
+    </sql>
+</mapper>

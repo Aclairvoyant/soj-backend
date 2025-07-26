@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.sjdddd.sojbackend.mapper.ContestMapper">
+
+    <resultMap id="BaseResultMap" type="com.sjdddd.sojbackend.model.entity.Contest">
+        <id property="id" column="id" jdbcType="BIGINT"/>
+        <result property="title" column="title" jdbcType="VARCHAR"/>
+        <result property="description" column="description" jdbcType="LONGVARCHAR"/>
+        <result property="type" column="type" jdbcType="INTEGER"/>
+        <result property="startTime" column="startTime" jdbcType="TIMESTAMP"/>
+        <result property="endTime" column="endTime" jdbcType="TIMESTAMP"/>
+        <result property="registerStartTime" column="registerStartTime" jdbcType="TIMESTAMP"/>
+        <result property="registerEndTime" column="registerEndTime" jdbcType="TIMESTAMP"/>
+        <result property="duration" column="duration" jdbcType="INTEGER"/>
+        <result property="isPublic" column="isPublic" jdbcType="INTEGER"/>
+        <result property="maxParticipants" column="maxParticipants" jdbcType="INTEGER"/>
+        <result property="password" column="password" jdbcType="VARCHAR"/>
+        <result property="penaltyTime" column="penaltyTime" jdbcType="INTEGER"/>
+        <result property="allowVirtual" column="allowVirtual" jdbcType="INTEGER"/>
+        <result property="virtualStartTime" column="virtualStartTime" jdbcType="TIMESTAMP"/>
+        <result property="virtualEndTime" column="virtualEndTime" jdbcType="TIMESTAMP"/>
+        <result property="creatorId" column="creatorId" jdbcType="BIGINT"/>
+        <result property="status" column="status" jdbcType="INTEGER"/>
+        <result property="createTime" column="createTime" jdbcType="TIMESTAMP"/>
+        <result property="updateTime" column="updateTime" jdbcType="TIMESTAMP"/>
+        <result property="isDelete" column="isDelete" jdbcType="TINYINT"/>
+    </resultMap>
+
+    <sql id="Base_Column_List">
+        id, title, description, type, startTime, endTime, registerStartTime, registerEndTime, duration, isPublic, maxParticipants, 
+        password, penaltyTime, allowVirtual, virtualStartTime, virtualEndTime, creatorId, 
+        status, createTime, updateTime, isDelete
+    </sql>
+
+    <select id="selectByStatus" resultMap="BaseResultMap">
+        SELECT
+        <include refid="Base_Column_List"/>
+        FROM contest
+        WHERE status = #{status} AND isDelete = 0
+        ORDER BY createTime DESC
+    </select>
+
+    <select id="selectByTimeRange" resultMap="BaseResultMap">
+        SELECT
+        <include refid="Base_Column_List"/>
+        FROM contest
+        WHERE startTime >= #{startTime} AND endTime &lt;= #{endTime} AND isDelete = 0
+        ORDER BY startTime ASC
+    </select>
+
+    <select id="selectByCreatorId" resultMap="BaseResultMap">
+        SELECT
+        <include refid="Base_Column_List"/>
+        FROM contest
+        WHERE creatorId = #{creatorId} AND isDelete = 0
+        ORDER BY createTime DESC
+    </select>
+
+    <select id="selectPublicContests" resultMap="BaseResultMap">
+        SELECT
+        <include refid="Base_Column_List"/>
+        FROM contest
+        WHERE isPublic = 1 AND isDelete = 0
+        ORDER BY startTime DESC
+    </select>
+
+    <select id="selectByContestType" resultMap="BaseResultMap">
+        SELECT
+        <include refid="Base_Column_List"/>
+        FROM contest
+        WHERE type = #{contestType} AND isDelete = 0
+        ORDER BY startTime DESC
+    </select>
+
+    <select id="selectRunningContests" resultMap="BaseResultMap">
+        SELECT
+        <include refid="Base_Column_List"/>
+        FROM contest
+        WHERE status = 1 AND isDelete = 0
+        ORDER BY startTime ASC
+    </select>
+
+    <select id="selectUpcomingContests" resultMap="BaseResultMap">
+        SELECT
+        <include refid="Base_Column_List"/>
+        FROM contest
+        WHERE status = 0 AND startTime &lt;= DATE_ADD(NOW(), INTERVAL #{hours} HOUR) AND isDelete = 0
+        ORDER BY startTime ASC
+    </select>
+
+    <update id="updateStatus">
+        UPDATE contest
+        SET status = #{status}, updateTime = NOW()
+        WHERE id = #{id}
+    </update>
+
+    <update id="batchUpdateStatus">
+        UPDATE contest
+        SET status = #{status}, updateTime = NOW()
+        WHERE id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </update>
+
+</mapper>

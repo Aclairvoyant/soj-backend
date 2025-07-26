@@ -222,6 +222,12 @@ public class QuestionController {
         if (question == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND_ERROR);
         }
+
+        // 检查比赛题目权限：比赛题目不能通过普通接口直接访问
+        if (question.getContestOnly() != null && question.getContestOnly() == 1) {
+            throw new BusinessException(ErrorCode.NO_AUTH_ERROR, "比赛题目不能直接访问");
+        }
+
         return ResultUtils.success(questionService.getQuestionVO(question, request));
     }
 
@@ -416,6 +422,16 @@ public class QuestionController {
         if (questionSubmitAddRequest == null || questionSubmitAddRequest.getQuestionId() <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
+
+        // 检查比赛题目权限：比赛题目不能通过普通接口提交
+        Question question = questionService.getById(questionSubmitAddRequest.getQuestionId());
+        if (question == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND_ERROR);
+        }
+        if (question.getContestOnly() != null && question.getContestOnly() == 1) {
+            throw new BusinessException(ErrorCode.NO_AUTH_ERROR, "比赛题目不能通过普通接口提交");
+        }
+
         // 登录才能提交
         final User loginUser = userService.getLoginUser(request);
         // 限流

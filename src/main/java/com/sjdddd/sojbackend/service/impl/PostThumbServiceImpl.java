@@ -9,9 +9,9 @@ import com.sjdddd.sojbackend.mapper.PostThumbMapper;
 import com.sjdddd.sojbackend.model.entity.Post;
 import com.sjdddd.sojbackend.model.entity.PostThumb;
 import com.sjdddd.sojbackend.model.entity.User;
-import com.sjdddd.sojbackend.service.MsgRemindService;
 import com.sjdddd.sojbackend.service.PostService;
 import com.sjdddd.sojbackend.service.PostThumbService;
+import com.sjdddd.sojbackend.service.MessageEventPublisher;
 import javax.annotation.Resource;
 import org.springframework.aop.framework.AopContext;
 import org.springframework.stereotype.Service;
@@ -28,9 +28,9 @@ public class PostThumbServiceImpl extends ServiceImpl<PostThumbMapper, PostThumb
 
     @Resource
     private PostService postService;
-
+    
     @Resource
-    private MsgRemindService msgRemindService;
+    private MessageEventPublisher messageEventPublisher;
 
     /**
      * 点赞
@@ -97,19 +97,10 @@ public class PostThumbServiceImpl extends ServiceImpl<PostThumbMapper, PostThumb
                         .update();
                 // 点赞成功后，给帖子作者发送消息提醒
                 Post post = postService.getById(postId);
-                if (post != null && userId != post.getUserId()) {
-                    msgRemindService.addRemind(
-                        MsgConstant.ACTION_LIKE_POST,
-                        postId,
-                        MsgConstant.SOURCE_TYPE_POST,
-                        post.getTitle(),
-                        null,
-                        null,
-                        "/post/" + postId,
-                        userId,
-                        post.getUserId()
-                    );
+                if (post != null && !Long.valueOf(userId).equals(post.getUserId())) {
+                    messageEventPublisher.publishPostLikedEvent(userId, post.getUserId(), postId, post.getTitle());
                 }
+
                 return result ? 1 : 0;
             } else {
                 throw new BusinessException(ErrorCode.SYSTEM_ERROR);

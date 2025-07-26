@@ -53,6 +53,20 @@ public class CodeMqInitMain {
             channel.exchangeDeclare(CODE_DLX_EXCHANGE, CODE_DIRECT_EXCHANGE);
             channel.queueBind(CODE_DLX_QUEUE, CODE_DLX_EXCHANGE, CODE_DLX_ROUTING_KEY);
 
+            // 创建 contest 队列和交换机
+            String contestExchangeName = CONTEST_CODE_EXCHANGE_NAME;
+            channel.exchangeDeclare(contestExchangeName, CODE_DIRECT_EXCHANGE);
+
+            // 创建 contest 队列
+            String contestQueue = CONTEST_CODE_QUEUE;
+            Map<String, Object> contestMap = new HashMap<>();
+            
+            // contest队列绑定死信交换机
+            contestMap.put("x-dead-letter-exchange", CODE_DLX_EXCHANGE);
+            contestMap.put("x-dead-letter-routing-key", CODE_DLX_ROUTING_KEY);
+            channel.queueDeclare(contestQueue, true, false, false, contestMap);
+            channel.queueBind(contestQueue, contestExchangeName, CONTEST_CODE_ROUTING_KEY);
+
             log.info("消息队列启动成功！");
         } catch (Exception e) {
             log.error("消息队列启动失败");

@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.sjdddd.sojbackend.mapper.UserRatingMapper">
+
+    <resultMap id="BaseResultMap" type="com.sjdddd.sojbackend.model.entity.UserRating">
+        <id property="id" column="id" jdbcType="BIGINT"/>
+        <result property="userId" column="userId" jdbcType="BIGINT"/>
+        <result property="currentRating" column="currentRating" jdbcType="INTEGER"/>
+        <result property="maxRating" column="maxRating" jdbcType="INTEGER"/>
+        <result property="contestCount" column="contestCount" jdbcType="INTEGER"/>
+        <result property="lastContestTime" column="lastContestTime" jdbcType="TIMESTAMP"/>
+        <result property="createTime" column="createTime" jdbcType="TIMESTAMP"/>
+        <result property="updateTime" column="updateTime" jdbcType="TIMESTAMP"/>
+        <result property="isDelete" column="isDelete" jdbcType="TINYINT"/>
+    </resultMap>
+
+    <sql id="Base_Column_List">
+        id, userId, currentRating, maxRating, contestCount, lastContestTime, 
+        createTime, updateTime, isDelete
+    </sql>
+
+    <select id="selectByUserId" resultMap="BaseResultMap">
+        SELECT
+        <include refid="Base_Column_List"/>
+        FROM user_rating
+        WHERE userId = #{userId} AND isDelete = 0
+        LIMIT 1
+    </select>
+
+    <select id="selectRatingLeaderboard" resultMap="BaseResultMap">
+        SELECT
+        <include refid="Base_Column_List"/>
+        FROM user_rating
+        WHERE isDelete = 0
+        ORDER BY currentRating DESC, lastContestTime ASC
+        LIMIT #{offset}, #{limit}
+    </select>
+
+    <select id="selectUserRatingRank" resultType="java.lang.Integer">
+        SELECT COUNT(*) + 1
+        FROM user_rating
+        WHERE currentRating &gt; #{currentRating} AND isDelete = 0
+    </select>
+
+    <select id="selectRatingStats" resultType="java.util.Map">
+        SELECT 
+            COUNT(*) as totalUsers,
+            AVG(currentRating) as averageRating,
+            MAX(currentRating) as maxRating,
+            MIN(currentRating) as minRating
+        FROM user_rating
+        WHERE isDelete = 0
+    </select>
+
+    <update id="batchUpdateRating">
+        UPDATE user_rating
+        <trim prefix="SET" suffixOverrides=",">
+            currentRating = CASE
+            <foreach collection="userRatings" item="item" index="index">
+                WHEN id = #{item.id} THEN #{item.currentRating}
+            </foreach>
+            ELSE currentRating END,
+            maxRating = CASE
+            <foreach collection="userRatings" item="item" index="index">
+                WHEN id = #{item.id} THEN #{item.maxRating}
+            </foreach>
+            ELSE maxRating END,
+            contestCount = CASE
+            <foreach collection="userRatings" item="item" index="index">
+                WHEN id = #{item.id} THEN #{item.contestCount}
+            </foreach>
+            ELSE contestCount END,
+            lastContestTime = CASE
+            <foreach collection="userRatings" item="item" index="index">
+                WHEN id = #{item.id} THEN #{item.lastContestTime}
+            </foreach>
+            ELSE lastContestTime END,
+            updateTime = NOW()
+        </trim>
+        WHERE id IN
+        <foreach collection="userRatings" item="item" open="(" separator="," close=")">
+            #{item.id}
+        </foreach>
+        AND isDelete = 0
+    </update>
+
+</mapper>

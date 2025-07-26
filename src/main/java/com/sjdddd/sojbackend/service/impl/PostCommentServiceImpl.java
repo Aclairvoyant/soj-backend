@@ -10,13 +10,14 @@ import com.sjdddd.sojbackend.constant.MsgConstant;
 import com.sjdddd.sojbackend.exception.BusinessException;
 import com.sjdddd.sojbackend.exception.ThrowUtils;
 import com.sjdddd.sojbackend.mapper.PostCommentMapper;
+import com.sjdddd.sojbackend.model.entity.Post;
 import com.sjdddd.sojbackend.model.entity.PostComment;
 import com.sjdddd.sojbackend.model.entity.QuestionComment;
 import com.sjdddd.sojbackend.model.vo.PostCommentVO;
 import com.sjdddd.sojbackend.model.vo.QuestionCommentVO;
 import com.sjdddd.sojbackend.service.PostCommentService;
-import com.sjdddd.sojbackend.service.MsgRemindService;
 import com.sjdddd.sojbackend.service.PostService;
+import com.sjdddd.sojbackend.service.MessageEventPublisher;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Service;
 
@@ -35,11 +36,12 @@ public class PostCommentServiceImpl extends ServiceImpl<PostCommentMapper, PostC
     @Resource
     private PostCommentMapper postCommentMapper;
 
-    @Resource
-    private MsgRemindService msgRemindService;
 
     @Resource
     private PostService postService;
+    
+    @Resource
+    private MessageEventPublisher messageEventPublisher;
 
     @Override
     public void validComment(PostComment postComment, boolean add) {
@@ -89,53 +91,44 @@ public class PostCommentServiceImpl extends ServiceImpl<PostCommentMapper, PostC
         boolean result = super.save(postComment);
         if (result) {
             // 获取帖子作者
-            com.sjdddd.sojbackend.model.entity.Post post = postService.getById(postComment.getPostId());
-            // 顶级评论，通知帖子作者
-            if (post != null && postComment.getParentId() == null && !post.getUserId().equals(postComment.getUserId())) {
-                msgRemindService.addRemind(
-                    MsgConstant.ACTION_COMMENT_POST,
-                    post.getId(),
-                    MsgConstant.SOURCE_TYPE_POST,
-                    post.getTitle(),
-                    null,
-                    null,
-                    "/post/" + post.getId(),
-                    postComment.getUserId(),
-                    post.getUserId()
-                );
-            }
-            // 子评论，通知被回复的用户
-            if (postComment.getParentId() != null) {
-                PostComment parentComment = this.getById(postComment.getParentId());
-                if (parentComment != null && !parentComment.getUserId().equals(postComment.getUserId())) {
-                    msgRemindService.addRemind(
-                        MsgConstant.ACTION_REPLY_COMMENT,
-                        post.getId(),
-                        MsgConstant.SOURCE_TYPE_COMMENT,
-                        postComment.getContent(),
-                        parentComment.getId(),
-                        MsgConstant.QUOTE_TYPE_COMMENT,
-                        "/post/" + post.getId(),
-                        postComment.getUserId(),
-                        parentComment.getUserId()
-                    );
-                }
-                // 子评论时也通知帖子作者（如果不是自己和不是被回复用户）
-                if (post != null && !post.getUserId().equals(postComment.getUserId()) && (parentComment == null || !post.getUserId().equals(parentComment.getUserId()))) {
-                    msgRemindService.addRemind(
-                        MsgConstant.ACTION_REPLY_COMMENT,
-                        post.getId(),
-                        MsgConstant.SOURCE_TYPE_POST,
-                        postComment.getContent(),
-                        parentComment != null ? parentComment.getId() : null,
-                        MsgConstant.QUOTE_TYPE_COMMENT,
-                        "/post/" + post.getId(),
-                        postComment.getUserId(),
-                        post.getUserId()
-                    );
+            Post post = postService.getById(postComment.getPostId());
+            
+            if (post != null) {
+                Long commentUserId = postComment.getUserId();
+                Long postAuthorId = post.getUserId();
+                Long parentId = postComment.getParentId();
+                
+                if (parentId == null || parentId == 0) {
+                    // 顶级评论，通知帖子作者
+                    if (!commentUserId.equals(postAuthorId)) {
+                        messageEventPublisher.publishPostCommentEvent(
+                            commentUserId, postAuthorId, post.getId(), post.getTitle(), postComment.getContent()
+                        );
+                    }
+                } else {
+                    // 子评论，通知被回复的用户
+                    PostComment parentComment = getById(parentId);
+                    if (parentComment != null) {
+                        Long parentCommentUserId = parentComment.getUserId();
+                        
+                        // 通知被回复的用户
+                        if (!commentUserId.equals(parentCommentUserId)) {
+                            messageEventPublisher.publishCommentReplyEvent(
+                                commentUserId, parentCommentUserId, post.getId(), parentId, postComment.getContent()
+                            );
+                        }
+                        
+                        // 子评论时也通知帖子作者（如果不是自己和不是被回复用户）
+                        if (!commentUserId.equals(postAuthorId) && !postAuthorId.equals(parentCommentUserId)) {
+                            messageEventPublisher.publishPostCommentEvent(
+                                commentUserId, postAuthorId, post.getId(), post.getTitle(), postComment.getContent()
+                            );
+                        }
+                    }
                 }
             }
         }
+
         return result;
     }
 }

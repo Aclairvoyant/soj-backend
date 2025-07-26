@@ -29,4 +29,11 @@ public interface MqConstant {
      * 死信队列路由键
      */
     String CODE_DLX_ROUTING_KEY = "code_dlx_routingKey";
+
+    /**
+     * 比赛判题队列
+     */
+    String CONTEST_CODE_EXCHANGE_NAME = "contest_code_exchange";
+    String CONTEST_CODE_QUEUE = "contest_code_queue";
+    String CONTEST_CODE_ROUTING_KEY = "contest_code_routingKey";
 }

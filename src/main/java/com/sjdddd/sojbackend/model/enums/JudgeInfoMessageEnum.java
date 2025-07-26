@@ -14,6 +14,7 @@ import java.util.stream.Collectors;
 public enum JudgeInfoMessageEnum {
 
     ACCEPTED("成功", "Accepted"),
+    PARTIALLY_ACCEPTED("部分正确", "Partially Accepted"),
     SUCCESS("运行成功", "Success"),
     WRONG_ANSWER("答案错误", "Wrong Answer"),
     RUNTIME_ERROR("运行时错误", "Runtime Error"),

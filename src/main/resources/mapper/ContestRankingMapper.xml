@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.sjdddd.sojbackend.mapper.ContestRankingMapper">
+
+    <resultMap id="BaseResultMap" type="com.sjdddd.sojbackend.model.entity.ContestRanking">
+        <id property="id" column="id" jdbcType="BIGINT"/>
+        <result property="contestId" column="contestId" jdbcType="BIGINT"/>
+        <result property="userId" column="userId" jdbcType="BIGINT"/>
+        <result property="rank" column="rank" jdbcType="INTEGER"/>
+        <result property="totalScore" column="totalScore" jdbcType="INTEGER"/>
+        <result property="totalTime" column="totalTime" jdbcType="INTEGER"/>
+        <result property="solvedCount" column="solvedCount" jdbcType="INTEGER"/>
+        <result property="problemScores" column="problemScores" jdbcType="VARCHAR"/>
+        <result property="lastSubmitTime" column="lastSubmitTime" jdbcType="TIMESTAMP"/>
+        <result property="isVirtual" column="isVirtual" jdbcType="TINYINT"/>
+        <result property="virtualParticipationId" column="virtualParticipationId" jdbcType="BIGINT"/>
+        <result property="createTime" column="createTime" jdbcType="TIMESTAMP"/>
+        <result property="updateTime" column="updateTime" jdbcType="TIMESTAMP"/>
+        <result property="isDelete" column="isDelete" jdbcType="TINYINT"/>
+    </resultMap>
+
+    <sql id="Base_Column_List">
+        id, contestId, userId, `rank`, totalScore, totalTime, solvedCount,
+        problemScores, lastSubmitTime, isVirtual, virtualParticipationId, createTime, updateTime, isDelete
+    </sql>
+
+    <select id="selectByContestId" resultMap="BaseResultMap">
+        SELECT
+        <include refid="Base_Column_List"/>
+        FROM contest_ranking
+        WHERE contestId = #{contestId} AND isDelete = 0
+        ORDER BY `rank` ASC
+    </select>
+
+    <select id="selectOfficialRankingByContestId" resultMap="BaseResultMap">
+        SELECT
+        <include refid="Base_Column_List"/>
+        FROM contest_ranking
+        WHERE contestId = #{contestId} AND isVirtual = 0 AND isDelete = 0
+        ORDER BY `rank` ASC
+    </select>
+
+    <select id="selectVirtualRankingByContestId" resultMap="BaseResultMap">
+        SELECT
+        <include refid="Base_Column_List"/>
+        FROM contest_ranking
+        WHERE contestId = #{contestId} AND isVirtual = 1 AND isDelete = 0
+        ORDER BY `rank` ASC
+    </select>
+
+    <select id="selectByContestIdAndUserId" resultMap="BaseResultMap">
+        SELECT
+        <include refid="Base_Column_List"/>
+        FROM contest_ranking
+        WHERE contestId = #{contestId} AND userId = #{userId} AND isDelete = 0
+        LIMIT 1
+    </select>
+
+    <select id="getUserRankPosition" resultType="java.lang.Integer">
+        SELECT `rank`
+        FROM contest_ranking
+        WHERE contestId = #{contestId} AND userId = #{userId} AND isDelete = 0
+    </select>
+
+    <update id="batchUpdateRanking">
+        <foreach collection="list" item="item" separator=";">
+            UPDATE contest_ranking
+            SET `rank` = #{item.rank},
+                totalScore = #{item.totalScore},
+                totalTime = #{item.totalTime},
+                solvedCount = #{item.solvedCount},
+                lastSubmitTime = #{item.lastSubmitTime},
+                updateTime = NOW()
+            WHERE id = #{item.id}
+        </foreach>
+    </update>
+
+    <delete id="deleteByContestId">
+        UPDATE contest_ranking
+        SET isDelete = 1, updateTime = NOW()
+        WHERE contestId = #{contestId}
+    </delete>
+
+    <select id="countByContestId" resultType="java.lang.Integer">
+        SELECT COUNT(*)
+        FROM contest_ranking
+        WHERE contestId = #{contestId} AND isDelete = 0
+    </select>
+
+    <select id="countOfficialByContestId" resultType="java.lang.Integer">
+        SELECT COUNT(*)
+        FROM contest_ranking
+        WHERE contestId = #{contestId} AND isVirtual = 0 AND isDelete = 0
+    </select>
+
+    <select id="countVirtualByContestId" resultType="java.lang.Integer">
+        SELECT COUNT(*)
+        FROM contest_ranking
+        WHERE contestId = #{contestId} AND isVirtual = 1 AND isDelete = 0
+    </select>
+
+</mapper>

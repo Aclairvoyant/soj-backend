@@ -179,6 +179,9 @@ public class QuestionSubmitServiceImpl extends ServiceImpl<QuestionSubmitMapper,
         queryWrapper.like(ObjectUtils.isNotEmpty(questionId), "questionId", questionId);
         queryWrapper.like(QuestionSubmitStatusEnum.getEnumByValue(status) != null, "status", status);
 
+        // 过滤比赛题目提交记录：只查询普通题目的提交记录
+        queryWrapper.exists("SELECT 1 FROM question q WHERE q.id = question_submit.questionId AND (q.contestOnly = 0 OR q.contestOnly IS NULL)");
+
         String sortField = questionSubmitQueryRequest.getSortField();
         String sortOrder = questionSubmitQueryRequest.getSortOrder();
 

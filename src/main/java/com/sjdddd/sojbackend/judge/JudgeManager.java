@@ -1,9 +1,6 @@
 package com.sjdddd.sojbackend.judge;
 
-import com.sjdddd.sojbackend.judge.strategy.DefaultJudgeStrategy;
-import com.sjdddd.sojbackend.judge.strategy.JavaJudgeStrategy;
-import com.sjdddd.sojbackend.judge.strategy.JudgeContext;
-import com.sjdddd.sojbackend.judge.strategy.JudgeStrategy;
+import com.sjdddd.sojbackend.judge.strategy.*;
 import com.sjdddd.sojbackend.judge.codesandbox.model.JudgeInfo;
 import com.sjdddd.sojbackend.model.entity.QuestionSubmit;
 import org.springframework.stereotype.Service;
@@ -23,6 +20,12 @@ public class JudgeManager {
      * @return
      */
     JudgeInfo doJudge(JudgeContext judgeContext) {
+        // 检查是否为比赛判题
+        if (judgeContext.isContestJudge()) {
+            return new ContestJudgeStrategy().doJudge(judgeContext);
+        }
+        
+        // 普通判题策略
         QuestionSubmit questionSubmit = judgeContext.getQuestionSubmit();
         String language = questionSubmit.getLanguage();
         JudgeStrategy judgeStrategy = new DefaultJudgeStrategy();

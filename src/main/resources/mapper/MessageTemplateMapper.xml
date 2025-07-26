@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.sjdddd.sojbackend.mapper.MessageTemplateMapper">
+
+    <resultMap id="BaseResultMap" type="com.sjdddd.sojbackend.model.entity.MessageTemplate">
+            <id property="id" column="id" jdbcType="BIGINT"/>
+            <result property="template_code" column="template_code" jdbcType="VARCHAR"/>
+            <result property="message_type" column="message_type" jdbcType="VARCHAR"/>
+            <result property="title_template" column="title_template" jdbcType="VARCHAR"/>
+            <result property="content_template" column="content_template" jdbcType="VARCHAR"/>
+            <result property="url_template" column="url_template" jdbcType="VARCHAR"/>
+            <result property="is_active" column="is_active" jdbcType="TINYINT"/>
+            <result property="description" column="description" jdbcType="VARCHAR"/>
+            <result property="create_time" column="create_time" jdbcType="TIMESTAMP"/>
+            <result property="update_time" column="update_time" jdbcType="TIMESTAMP"/>
+            <result property="is_delete" column="is_delete" jdbcType="TINYINT"/>
+    </resultMap>
+
+    <sql id="Base_Column_List">
+        id,template_code,message_type,
+        title_template,content_template,url_template,
+        is_active,description,create_time,
+        update_time,is_delete
+    </sql>
+</mapper>

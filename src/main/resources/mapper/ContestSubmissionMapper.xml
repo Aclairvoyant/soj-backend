@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.sjdddd.sojbackend.mapper.ContestSubmissionMapper">
+
+    <resultMap id="BaseResultMap" type="com.sjdddd.sojbackend.model.entity.ContestSubmission">
+        <id property="id" column="id" jdbcType="BIGINT"/>
+        <result property="contestId" column="contestId" jdbcType="BIGINT"/>
+        <result property="userId" column="userId" jdbcType="BIGINT"/>
+        <result property="questionId" column="questionId" jdbcType="BIGINT"/>
+        <result property="submitTime" column="submitTime" jdbcType="TIMESTAMP"/>
+        <result property="language" column="language" jdbcType="VARCHAR"/>
+        <result property="code" column="code" jdbcType="LONGVARCHAR"/>
+        <result property="status" column="status" jdbcType="INTEGER"/>
+        <result property="judgeInfo" column="judgeInfo" jdbcType="LONGVARCHAR"/>
+        <result property="score" column="score" jdbcType="INTEGER"/>
+        <result property="isVirtual" column="isVirtual" jdbcType="INTEGER"/>
+        <result property="virtualParticipationId" column="virtualParticipationId" jdbcType="BIGINT"/>
+        <result property="createTime" column="createTime" jdbcType="TIMESTAMP"/>
+        <result property="updateTime" column="updateTime" jdbcType="TIMESTAMP"/>
+        <result property="isDelete" column="isDelete" jdbcType="TINYINT"/>
+    </resultMap>
+
+    <sql id="Base_Column_List">
+        id, contestId, userId, questionId, submitTime, language, code,
+        status, judgeInfo, score, isVirtual, virtualParticipationId, createTime, updateTime, isDelete
+    </sql>
+
+</mapper>
