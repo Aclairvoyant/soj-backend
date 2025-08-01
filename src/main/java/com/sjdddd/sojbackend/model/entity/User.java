@@ -7,7 +7,10 @@ import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
 import java.io.Serializable;
 import java.util.Date;
+import javax.validation.constraints.Size;
 import lombok.Data;
+import lombok.Getter;
+import lombok.Setter;
 
 /**
  * 用户
@@ -15,7 +18,6 @@ import lombok.Data;
 @TableName(value = "user")
 @Data
 public class User implements Serializable {
-
     /**
      * id
      */
@@ -87,6 +89,16 @@ public class User implements Serializable {
      * 最后登录时间
      */
     private Date lastLoginTime;
+
+    /**
+     * 角色ID
+     */
+    private Long roleId;
+
+    /**
+     * 权限版本号(用于缓存失效)
+     */
+    private Integer permissionVersion;
 
     @TableField(exist = false)
     private static final long serialVersionUID = 1L;

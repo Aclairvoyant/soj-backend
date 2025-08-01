@@ -19,6 +19,8 @@ import com.sjdddd.sojbackend.model.enums.UserRoleEnum;
 import com.sjdddd.sojbackend.model.vo.LoginUserVO;
 import com.sjdddd.sojbackend.model.vo.UserVO;
 import com.sjdddd.sojbackend.service.UserService;
+import com.sjdddd.sojbackend.service.RoleService;
+import com.sjdddd.sojbackend.model.entity.PermissionRole;
 import com.sjdddd.sojbackend.utils.MailUtils;
 import com.sjdddd.sojbackend.utils.SqlUtils;
 import java.util.ArrayList;
@@ -29,7 +31,6 @@ import java.util.stream.Collectors;
 import javax.annotation.Resource;
 import javax.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
-import me.chanjar.weixin.common.bean.WxOAuth2UserInfo;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.BeanUtils;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -51,6 +52,9 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
 
     @Resource
     private RedisTemplate<String, String> redisTemplate;
+
+    @Resource
+    private RoleService roleService;
 
     /**
      * 盐值，混淆密码
@@ -139,6 +143,17 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
             user.setUserPassword(encryptPassword);
             user.setEmail(email);
             user.setUserName(userAccount);
+
+            // 4. 分配默认角色
+            PermissionRole defaultRole = roleService.getRoleByCode("user");
+            if (defaultRole != null) {
+                user.setRoleId(defaultRole.getId());
+                user.setPermissionVersion(1);
+                log.info("为新用户 {} 分配默认角色: user (ID: {})", userAccount, defaultRole.getId());
+            } else {
+                log.warn("未找到默认角色 'user'，用户 {} 将不分配角色", userAccount);
+            }
+
             boolean saveResult = this.save(user);
             if (!saveResult) {
                 throw new BusinessException(ErrorCode.SYSTEM_ERROR, "注册失败，数据库错误");
@@ -173,47 +188,17 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
             log.info("user login failed, userAccount cannot match userPassword");
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "用户不存在或密码错误");
         }
+        // 检查用户是否被封号
+        if (UserRoleEnum.BAN.getValue().equals(user.getUserRole())) {
+            log.info("user login failed, user is banned: {}", userAccount);
+            throw new BusinessException(ErrorCode.FORBIDDEN_ERROR, "账号已被封禁，无法登录，请联系管理员!");
+        }
         // 3. 记录用户的登录态
         request.getSession().setAttribute(USER_LOGIN_STATE, user);
         // 4. 更新最后登录时间
         user.setLastLoginTime(new Date());
         this.updateById(user);
         return this.getLoginUserVO(user);
-    }
-
-    @Override
-    public LoginUserVO userLoginByMpOpen(WxOAuth2UserInfo wxOAuth2UserInfo, HttpServletRequest request) {
-        String unionId = wxOAuth2UserInfo.getUnionId();
-        String mpOpenId = wxOAuth2UserInfo.getOpenid();
-        // 单机锁
-        synchronized (unionId.intern()) {
-            // 查询用户是否已存在
-            QueryWrapper<User> queryWrapper = new QueryWrapper<>();
-            queryWrapper.eq("unionId", unionId);
-            User user = this.getOne(queryWrapper);
-            // 被封号，禁止登录
-            if (user != null && UserRoleEnum.BAN.getValue().equals(user.getUserRole())) {
-                throw new BusinessException(ErrorCode.FORBIDDEN_ERROR, "该用户已被封，禁止登录");
-            }
-            // 用户不存在则创建
-            if (user == null) {
-                user = new User();
-                user.setUnionId(unionId);
-                user.setMpOpenId(mpOpenId);
-                user.setUserAvatar(wxOAuth2UserInfo.getHeadImgUrl());
-                user.setUserName(wxOAuth2UserInfo.getNickname());
-                boolean result = this.save(user);
-                if (!result) {
-                    throw new BusinessException(ErrorCode.SYSTEM_ERROR, "登录失败");
-                }
-            }
-            // 记录用户的登录态
-            request.getSession().setAttribute(USER_LOGIN_STATE, user);
-            // 更新最后登录时间
-            user.setLastLoginTime(new Date());
-            this.updateById(user);
-            return getLoginUserVO(user);
-        }
     }
 
     /**
@@ -326,8 +311,6 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "请求参数为空");
         }
         Long id = userQueryRequest.getId();
-        String unionId = userQueryRequest.getUnionId();
-        String mpOpenId = userQueryRequest.getMpOpenId();
         String userName = userQueryRequest.getUserName();
         String userProfile = userQueryRequest.getUserProfile();
         String userRole = userQueryRequest.getUserRole();
@@ -335,8 +318,6 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         String sortOrder = userQueryRequest.getSortOrder();
         QueryWrapper<User> queryWrapper = new QueryWrapper<>();
         queryWrapper.eq(id != null, "id", id);
-        queryWrapper.eq(StringUtils.isNotBlank(unionId), "unionId", unionId);
-        queryWrapper.eq(StringUtils.isNotBlank(mpOpenId), "mpOpenId", mpOpenId);
         queryWrapper.eq(StringUtils.isNotBlank(userRole), "userRole", userRole);
         queryWrapper.like(StringUtils.isNotBlank(userProfile), "userProfile", userProfile);
         queryWrapper.like(StringUtils.isNotBlank(userName), "userName", userName);
@@ -392,6 +373,11 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         // 判断用户是否存在
         if (user == null) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "用户不存在，请先注册！");
+        }
+        // 检查用户是否被封号
+        if (UserRoleEnum.BAN.getValue().equals(user.getUserRole())) {
+            log.info("user login by email failed, user is banned: {}", email);
+            throw new BusinessException(ErrorCode.FORBIDDEN_ERROR, "账号已被封禁，无法登录，请联系管理员！");
         }
         // 3. 记录用户的登录态
         request.getSession().setAttribute(USER_LOGIN_STATE, user);

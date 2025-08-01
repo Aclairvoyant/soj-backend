@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.sjdddd.sojbackend.mapper.PermissionModuleMapper">
+    <resultMap id="BaseResultMap" type="com.sjdddd.sojbackend.model.entity.PermissionModule">
+        <id property="id" column="id" jdbcType="BIGINT"/>
+        <result property="moduleName" column="moduleName" jdbcType="VARCHAR"/>
+        <result property="moduleCode" column="moduleCode" jdbcType="VARCHAR"/>
+        <result property="parentId" column="parentId" jdbcType="BIGINT"/>
+        <result property="moduleLevel" column="moduleLevel" jdbcType="INTEGER"/>
+        <result property="sortOrder" column="sortOrder" jdbcType="INTEGER"/>
+        <result property="description" column="description" jdbcType="VARCHAR"/>
+        <result property="status" column="status" jdbcType="TINYINT"/>
+        <result property="createTime" column="createTime" jdbcType="TIMESTAMP"/>
+        <result property="updateTime" column="updateTime" jdbcType="TIMESTAMP"/>
+        <result property="isDelete" column="isDelete" jdbcType="TINYINT"/>
+    </resultMap>
+
+    <sql id="Base_Column_List">
+        id,moduleName,moduleCode,parentId,moduleLevel,sortOrder,
+        description,status,createTime,updateTime,isDelete
+    </sql>
+
+    <select id="selectByModuleCode" resultMap="BaseResultMap">
+        SELECT <include refid="Base_Column_List"/>
+        FROM permission_module
+        WHERE moduleCode = #{moduleCode} AND isDelete = 0
+    </select>
+
+    <select id="selectByParentId" resultMap="BaseResultMap">
+        SELECT <include refid="Base_Column_List"/>
+        FROM permission_module
+        WHERE parentId = #{parentId} AND isDelete = 0
+        ORDER BY sortOrder ASC, id ASC
+    </select>
+
+    <select id="selectEnabledModules" resultMap="BaseResultMap">
+        SELECT <include refid="Base_Column_List"/>
+        FROM permission_module
+        WHERE status = 1 AND isDelete = 0
+        ORDER BY sortOrder ASC, id ASC
+    </select>
+
+    <select id="selectByModuleLevel" resultMap="BaseResultMap">
+        SELECT <include refid="Base_Column_List"/>
+        FROM permission_module
+        WHERE moduleLevel = #{moduleLevel} AND isDelete = 0
+        ORDER BY sortOrder ASC, id ASC
+    </select>
+
+    <select id="selectTopLevelModules" resultMap="BaseResultMap">
+        SELECT <include refid="Base_Column_List"/>
+        FROM permission_module
+        WHERE parentId = 0 AND isDelete = 0
+        ORDER BY sortOrder ASC, id ASC
+    </select>
+
+    <select id="selectOrderBySortOrder" resultMap="BaseResultMap">
+        SELECT <include refid="Base_Column_List"/>
+        FROM permission_module
+        WHERE isDelete = 0
+        ORDER BY sortOrder ASC, id ASC
+    </select>
+</mapper>

@@ -2,6 +2,7 @@ package com.sjdddd.sojbackend.controller;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.sjdddd.sojbackend.annotation.AuthCheck;
+import com.sjdddd.sojbackend.annotation.PermissionCheck;
 import com.sjdddd.sojbackend.common.BaseResponse;
 import com.sjdddd.sojbackend.common.DeleteRequest;
 import com.sjdddd.sojbackend.common.ErrorCode;
@@ -51,6 +52,7 @@ public class ContestController {
      */
     @PostMapping("/add")
     @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
+    @PermissionCheck(permissions = "contest_manage:create")
     @ApiOperation("创建比赛")
     public BaseResponse<Long> addContest(@RequestBody ContestAddRequest contestAddRequest, HttpServletRequest request) {
         if (contestAddRequest == null) {
@@ -87,6 +89,7 @@ public class ContestController {
      */
     @PostMapping("/delete")
     @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
+    @PermissionCheck(permissions = "contest_manage:delete")
     @ApiOperation("删除比赛")
     public BaseResponse<Boolean> deleteContest(@RequestBody DeleteRequest deleteRequest, HttpServletRequest request) {
         if (deleteRequest == null || deleteRequest.getId() <= 0) {
@@ -112,6 +115,7 @@ public class ContestController {
      */
     @PostMapping("/update")
     @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
+    @PermissionCheck(permissions = "contest_manage:edit")
     @ApiOperation("更新比赛")
     public BaseResponse<Boolean> updateContest(@RequestBody ContestUpdateRequest contestUpdateRequest, HttpServletRequest request) {
         if (contestUpdateRequest == null || contestUpdateRequest.getId() <= 0) {
@@ -241,6 +245,7 @@ public class ContestController {
      */
     @PostMapping("/status/update")
     @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
+    @PermissionCheck(permissions = "contest_manage:edit")
     @ApiOperation("更新比赛状态")
     public BaseResponse<Boolean> updateContestStatus(@RequestParam Long contestId, @RequestParam Integer status) {
         if (contestId <= 0) {
@@ -256,6 +261,7 @@ public class ContestController {
      */
     @PostMapping("/status/batch-update")
     @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
+    @PermissionCheck(permissions = "contest_manage:edit")
     @ApiOperation("批量更新比赛状态")
     public BaseResponse<Boolean> batchUpdateContestStatus(@RequestParam List<Long> contestIds, @RequestParam Integer status) {
         if (contestIds == null || contestIds.isEmpty()) {
@@ -368,6 +374,7 @@ public class ContestController {
      */
     @GetMapping("/{contestId}/questions/admin")
     @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
+    @PermissionCheck(permissions = "contest_manage:view")
     @ApiOperation("管理员获取比赛题目列表")
     public BaseResponse<List<ContestQuestionVO>> getContestQuestionsForAdmin(
             @PathVariable Long contestId) {

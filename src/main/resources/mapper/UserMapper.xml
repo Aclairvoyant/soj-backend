@@ -7,6 +7,8 @@
 <mapper namespace="com.sjdddd.sojbackend.mapper.UserMapper">
     <resultMap id="BaseResultMap" type="com.sjdddd.sojbackend.model.entity.User">
         <id property="id" column="id" jdbcType="BIGINT"/>
+        <result property="userAccount" column="userAccount" jdbcType="VARCHAR"/>
+        <result property="userPassword" column="userPassword" jdbcType="VARCHAR"/>
         <result property="unionId" column="unionId" jdbcType="VARCHAR"/>
         <result property="mpOpenId" column="mpOpenId" jdbcType="VARCHAR"/>
         <result property="userName" column="userName" jdbcType="VARCHAR"/>
@@ -18,11 +20,13 @@
         <result property="updateTime" column="updateTime" jdbcType="TIMESTAMP"/>
         <result property="isDelete" column="isDelete" jdbcType="TINYINT"/>
         <result property="lastLoginTime" column="lastLoginTime" jdbcType="TIMESTAMP"/>
+        <result property="roleId" column="roleId" jdbcType="BIGINT"/>
+        <result property="permissionVersion" column="permissionVersion" jdbcType="INTEGER"/>
     </resultMap>
 
     <sql id="Base_Column_List">
-        id,unionId,mpOpenId,email,
-        userName,userAvatar,userProfile,
-        userRole,createTime,updateTime,isDelete,lastLoginTime
+        id,userAccount,userPassword,unionId,mpOpenId,email,
+        userName,userAvatar,userProfile,userRole,
+        createTime,updateTime,isDelete,lastLoginTime,roleId,permissionVersion
     </sql>
 </mapper>

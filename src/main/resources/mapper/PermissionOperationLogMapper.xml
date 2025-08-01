@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.sjdddd.sojbackend.mapper.PermissionOperationLogMapper">
+    <resultMap id="BaseResultMap" type="com.sjdddd.sojbackend.model.entity.PermissionOperationLog">
+        <id property="id" column="id" jdbcType="BIGINT"/>
+        <result property="operatorId" column="operatorId" jdbcType="BIGINT"/>
+        <result property="operatorName" column="operatorName" jdbcType="VARCHAR"/>
+        <result property="operationType" column="operationType" jdbcType="VARCHAR"/>
+        <result property="targetType" column="targetType" jdbcType="VARCHAR"/>
+        <result property="targetId" column="targetId" jdbcType="BIGINT"/>
+        <result property="targetName" column="targetName" jdbcType="VARCHAR"/>
+        <result property="operationDetails" column="operationDetails" jdbcType="LONGVARCHAR"/>
+        <result property="operationResult" column="operationResult" jdbcType="TINYINT"/>
+        <result property="errorMessage" column="errorMessage" jdbcType="VARCHAR"/>
+        <result property="clientIp" column="clientIp" jdbcType="VARCHAR"/>
+        <result property="userAgent" column="userAgent" jdbcType="VARCHAR"/>
+        <result property="createTime" column="createTime" jdbcType="TIMESTAMP"/>
+    </resultMap>
+
+    <sql id="Base_Column_List">
+        id,operatorId,operatorName,operationType,targetType,targetId,targetName,
+        operationDetails,operationResult,errorMessage,clientIp,userAgent,createTime
+    </sql>
+</mapper>

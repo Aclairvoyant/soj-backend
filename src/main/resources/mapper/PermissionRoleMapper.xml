@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.sjdddd.sojbackend.mapper.PermissionRoleMapper">
+    <resultMap id="BaseResultMap" type="com.sjdddd.sojbackend.model.entity.PermissionRole">
+        <id property="id" column="id" jdbcType="BIGINT"/>
+        <result property="roleName" column="roleName" jdbcType="VARCHAR"/>
+        <result property="roleCode" column="roleCode" jdbcType="VARCHAR"/>
+        <result property="roleLevel" column="roleLevel" jdbcType="INTEGER"/>
+        <result property="description" column="description" jdbcType="VARCHAR"/>
+        <result property="status" column="status" jdbcType="TINYINT"/>
+        <result property="createTime" column="createTime" jdbcType="TIMESTAMP"/>
+        <result property="updateTime" column="updateTime" jdbcType="TIMESTAMP"/>
+        <result property="isDelete" column="isDelete" jdbcType="TINYINT"/>
+    </resultMap>
+
+    <sql id="Base_Column_List">
+        id,roleName,roleCode,roleLevel,description,status,
+        createTime,updateTime,isDelete
+    </sql>
+
+    <select id="selectByRoleCode" resultMap="BaseResultMap">
+        SELECT <include refid="Base_Column_List"/>
+        FROM permission_role
+        WHERE roleCode = #{roleCode} AND isDelete = 0
+    </select>
+
+    <select id="selectByRoleLevel" resultMap="BaseResultMap">
+        SELECT <include refid="Base_Column_List"/>
+        FROM permission_role
+        WHERE roleLevel = #{roleLevel} AND isDelete = 0
+        ORDER BY createTime DESC
+    </select>
+
+    <select id="selectEnabledRoles" resultMap="BaseResultMap">
+        SELECT <include refid="Base_Column_List"/>
+        FROM permission_role
+        WHERE status = 1 AND isDelete = 0
+        ORDER BY roleLevel DESC
+    </select>
+
+    <select id="selectByRoleLevelRange" resultMap="BaseResultMap">
+        SELECT <include refid="Base_Column_List"/>
+        FROM permission_role
+        WHERE roleLevel BETWEEN #{minLevel} AND #{maxLevel} 
+        AND isDelete = 0
+        ORDER BY roleLevel DESC
+    </select>
+
+    <select id="countUserByRoleId" resultType="java.lang.Long">
+        SELECT COUNT(*)
+        FROM user u
+        INNER JOIN permission_role pr ON u.userRole = pr.roleCode
+        WHERE pr.id = #{roleId} AND u.isDelete = 0 AND pr.isDelete = 0
+    </select>
+
+    <select id="countPermissionByRoleId" resultType="java.lang.Long">
+        SELECT COUNT(*)
+        FROM permission_role_action
+        WHERE roleId = #{roleId}
+    </select>
+</mapper>

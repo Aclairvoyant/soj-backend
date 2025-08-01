@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.sjdddd.sojbackend.mapper.PermissionUserResourceMapper">
+    <resultMap id="BaseResultMap" type="com.sjdddd.sojbackend.model.entity.PermissionUserResource">
+        <id property="id" column="id" jdbcType="BIGINT"/>
+        <result property="userId" column="userId" jdbcType="BIGINT"/>
+        <result property="resourceType" column="resourceType" jdbcType="VARCHAR"/>
+        <result property="resourceId" column="resourceId" jdbcType="BIGINT"/>
+        <result property="actionCode" column="actionCode" jdbcType="VARCHAR"/>
+        <result property="granted" column="granted" jdbcType="TINYINT"/>
+        <result property="expireTime" column="expireTime" jdbcType="TIMESTAMP"/>
+        <result property="createTime" column="createTime" jdbcType="TIMESTAMP"/>
+        <result property="updateTime" column="updateTime" jdbcType="TIMESTAMP"/>
+        <result property="isDelete" column="isDelete" jdbcType="TINYINT"/>
+    </resultMap>
+
+    <sql id="Base_Column_List">
+        id,userId,resourceType,resourceId,actionCode,granted,
+        expireTime,createTime,updateTime,isDelete
+    </sql>
+
+    <select id="selectByUserAndResource" resultMap="BaseResultMap">
+        SELECT <include refid="Base_Column_List"/>
+        FROM permission_user_resource
+        WHERE userId = #{userId}
+          AND resourceType = #{resourceType}
+          AND resourceId = #{resourceId}
+          AND actionCode = #{actionCode}
+          AND isDelete = 0
+        LIMIT 1
+    </select>
+
+    <select id="selectByUserId" resultMap="BaseResultMap">
+        SELECT <include refid="Base_Column_List"/>
+        FROM permission_user_resource
+        WHERE userId = #{userId} AND isDelete = 0
+        ORDER BY createTime DESC
+    </select>
+
+    <select id="selectByResource" resultMap="BaseResultMap">
+        SELECT <include refid="Base_Column_List"/>
+        FROM permission_user_resource
+        WHERE resourceType = #{resourceType}
+          AND resourceId = #{resourceId}
+          AND isDelete = 0
+        ORDER BY createTime DESC
+    </select>
+
+    <select id="checkUserResourcePermission" resultType="java.lang.Integer">
+        SELECT COUNT(*)
+        FROM permission_user_resource
+        WHERE userId = #{userId}
+          AND resourceType = #{resourceType}
+          AND resourceId = #{resourceId}
+          AND actionCode = #{actionCode}
+          AND granted = 1
+          AND isDelete = 0
+          AND (expireTime IS NULL OR expireTime > NOW())
+    </select>
+
+    <select id="selectValidPermissions" resultMap="BaseResultMap">
+        SELECT <include refid="Base_Column_List"/>
+        FROM permission_user_resource
+        WHERE userId = #{userId}
+          AND granted = 1
+          AND isDelete = 0
+          AND (expireTime IS NULL OR expireTime > #{currentTime})
+        ORDER BY createTime DESC
+    </select>
+
+    <select id="selectActiveByUserId" resultMap="BaseResultMap">
+        SELECT <include refid="Base_Column_List"/>
+        FROM permission_user_resource
+        WHERE userId = #{userId}
+          AND granted = 1
+          AND isDelete = 0
+          AND (expireTime IS NULL OR expireTime > NOW())
+        ORDER BY createTime DESC
+    </select>
+
+    <delete id="deleteBatchByUserId">
+        UPDATE permission_user_resource
+        SET isDelete = 1, updateTime = NOW()
+        WHERE userId = #{userId}
+    </delete>
+
+    <delete id="deleteExpiredPermissions">
+        UPDATE permission_user_resource
+        SET isDelete = 1, updateTime = NOW()
+        WHERE expireTime IS NOT NULL AND expireTime &lt; #{currentTime}
+    </delete>
+</mapper>

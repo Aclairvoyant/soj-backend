@@ -11,7 +11,6 @@ import com.sjdddd.sojbackend.exception.ThrowUtils;
 import com.sjdddd.sojbackend.mapper.PostFavourMapper;
 import com.sjdddd.sojbackend.mapper.PostMapper;
 import com.sjdddd.sojbackend.mapper.PostThumbMapper;
-import com.sjdddd.sojbackend.model.dto.post.PostEsDTO;
 import com.sjdddd.sojbackend.model.dto.post.PostQueryRequest;
 import com.sjdddd.sojbackend.model.entity.Post;
 import com.sjdddd.sojbackend.model.entity.PostFavour;
@@ -138,105 +137,105 @@ public class PostServiceImpl extends ServiceImpl<PostMapper, Post> implements Po
         return queryWrapper;
     }
 
-    @Override
-    public Page<Post> searchFromEs(PostQueryRequest postQueryRequest) {
-        Long id = postQueryRequest.getId();
-        Long notId = postQueryRequest.getNotId();
-        String searchText = postQueryRequest.getSearchText();
-        String title = postQueryRequest.getTitle();
-        String content = postQueryRequest.getContent();
-        List<String> tagList = postQueryRequest.getTags();
-        List<String> orTagList = postQueryRequest.getOrTags();
-        Long userId = postQueryRequest.getUserId();
-        // es 起始页为 0
-        long current = postQueryRequest.getCurrent() - 1;
-        long pageSize = postQueryRequest.getPageSize();
-        String sortField = postQueryRequest.getSortField();
-        String sortOrder = postQueryRequest.getSortOrder();
-        BoolQueryBuilder boolQueryBuilder = QueryBuilders.boolQuery();
-        // 过滤
-        boolQueryBuilder.filter(QueryBuilders.termQuery("isDelete", 0));
-        if (id != null) {
-            boolQueryBuilder.filter(QueryBuilders.termQuery("id", id));
-        }
-        if (notId != null) {
-            boolQueryBuilder.mustNot(QueryBuilders.termQuery("id", notId));
-        }
-        if (userId != null) {
-            boolQueryBuilder.filter(QueryBuilders.termQuery("userId", userId));
-        }
-        // 必须包含所有标签
-        if (CollectionUtils.isNotEmpty(tagList)) {
-            for (String tag : tagList) {
-                boolQueryBuilder.filter(QueryBuilders.termQuery("tags", tag));
-            }
-        }
-        // 包含任何一个标签即可
-        if (CollectionUtils.isNotEmpty(orTagList)) {
-            BoolQueryBuilder orTagBoolQueryBuilder = QueryBuilders.boolQuery();
-            for (String tag : orTagList) {
-                orTagBoolQueryBuilder.should(QueryBuilders.termQuery("tags", tag));
-            }
-            orTagBoolQueryBuilder.minimumShouldMatch(1);
-            boolQueryBuilder.filter(orTagBoolQueryBuilder);
-        }
-        // 按关键词检索
-        if (StringUtils.isNotBlank(searchText)) {
-            boolQueryBuilder.should(QueryBuilders.matchQuery("title", searchText));
-            boolQueryBuilder.should(QueryBuilders.matchQuery("description", searchText));
-            boolQueryBuilder.should(QueryBuilders.matchQuery("content", searchText));
-            boolQueryBuilder.minimumShouldMatch(1);
-        }
-        // 按标题检索
-        if (StringUtils.isNotBlank(title)) {
-            QueryBuilder fuzzyQuery = QueryBuilders.fuzzyQuery("title", title)
-                    .fuzziness(Fuzziness.AUTO);
-            boolQueryBuilder.should(fuzzyQuery);
-        }
-
-        // 按内容检索
-        if (StringUtils.isNotBlank(content)) {
-            QueryBuilder fuzzyQuery = QueryBuilders.fuzzyQuery("content", content)
-                    .fuzziness(Fuzziness.AUTO);
-            boolQueryBuilder.should(fuzzyQuery);
-        }
-        // 排序
-        SortBuilder<?> sortBuilder = SortBuilders.scoreSort();
-        if (StringUtils.isNotBlank(sortField)) {
-            sortBuilder = SortBuilders.fieldSort(sortField);
-            sortBuilder.order(CommonConstant.SORT_ORDER_ASC.equals(sortOrder) ? SortOrder.ASC : SortOrder.DESC);
-        }
-        // 分页
-        PageRequest pageRequest = PageRequest.of((int) current, (int) pageSize);
-        // 构造查询
-        NativeSearchQuery searchQuery = new NativeSearchQueryBuilder().withQuery(boolQueryBuilder)
-                .withPageable(pageRequest).withSorts(sortBuilder).build();
-        SearchHits<PostEsDTO> searchHits = elasticsearchRestTemplate.search(searchQuery, PostEsDTO.class);
-        Page<Post> page = new Page<>();
-        page.setTotal(searchHits.getTotalHits());
-        List<Post> resourceList = new ArrayList<>();
-        // 查出结果后，从 db 获取最新动态数据（比如点赞数）
-        if (searchHits.hasSearchHits()) {
-            List<SearchHit<PostEsDTO>> searchHitList = searchHits.getSearchHits();
-            List<Long> postIdList = searchHitList.stream().map(searchHit -> searchHit.getContent().getId())
-                    .collect(Collectors.toList());
-            List<Post> postList = baseMapper.selectBatchIds(postIdList);
-            if (postList != null) {
-                Map<Long, List<Post>> idPostMap = postList.stream().collect(Collectors.groupingBy(Post::getId));
-                postIdList.forEach(postId -> {
-                    if (idPostMap.containsKey(postId)) {
-                        resourceList.add(idPostMap.get(postId).get(0));
-                    } else {
-                        // 从 es 清空 db 已物理删除的数据
-                        String delete = elasticsearchRestTemplate.delete(String.valueOf(postId), PostEsDTO.class);
-                        log.info("delete post {}", delete);
-                    }
-                });
-            }
-        }
-        page.setRecords(resourceList);
-        return page;
-    }
+//    @Override
+//    public Page<Post> searchFromEs(PostQueryRequest postQueryRequest) {
+//        Long id = postQueryRequest.getId();
+//        Long notId = postQueryRequest.getNotId();
+//        String searchText = postQueryRequest.getSearchText();
+//        String title = postQueryRequest.getTitle();
+//        String content = postQueryRequest.getContent();
+//        List<String> tagList = postQueryRequest.getTags();
+//        List<String> orTagList = postQueryRequest.getOrTags();
+//        Long userId = postQueryRequest.getUserId();
+//        // es 起始页为 0
+//        long current = postQueryRequest.getCurrent() - 1;
+//        long pageSize = postQueryRequest.getPageSize();
+//        String sortField = postQueryRequest.getSortField();
+//        String sortOrder = postQueryRequest.getSortOrder();
+//        BoolQueryBuilder boolQueryBuilder = QueryBuilders.boolQuery();
+//        // 过滤
+//        boolQueryBuilder.filter(QueryBuilders.termQuery("isDelete", 0));
+//        if (id != null) {
+//            boolQueryBuilder.filter(QueryBuilders.termQuery("id", id));
+//        }
+//        if (notId != null) {
+//            boolQueryBuilder.mustNot(QueryBuilders.termQuery("id", notId));
+//        }
+//        if (userId != null) {
+//            boolQueryBuilder.filter(QueryBuilders.termQuery("userId", userId));
+//        }
+//        // 必须包含所有标签
+//        if (CollectionUtils.isNotEmpty(tagList)) {
+//            for (String tag : tagList) {
+//                boolQueryBuilder.filter(QueryBuilders.termQuery("tags", tag));
+//            }
+//        }
+//        // 包含任何一个标签即可
+//        if (CollectionUtils.isNotEmpty(orTagList)) {
+//            BoolQueryBuilder orTagBoolQueryBuilder = QueryBuilders.boolQuery();
+//            for (String tag : orTagList) {
+//                orTagBoolQueryBuilder.should(QueryBuilders.termQuery("tags", tag));
+//            }
+//            orTagBoolQueryBuilder.minimumShouldMatch(1);
+//            boolQueryBuilder.filter(orTagBoolQueryBuilder);
+//        }
+//        // 按关键词检索
+//        if (StringUtils.isNotBlank(searchText)) {
+//            boolQueryBuilder.should(QueryBuilders.matchQuery("title", searchText));
+//            boolQueryBuilder.should(QueryBuilders.matchQuery("description", searchText));
+//            boolQueryBuilder.should(QueryBuilders.matchQuery("content", searchText));
+//            boolQueryBuilder.minimumShouldMatch(1);
+//        }
+//        // 按标题检索
+//        if (StringUtils.isNotBlank(title)) {
+//            QueryBuilder fuzzyQuery = QueryBuilders.fuzzyQuery("title", title)
+//                    .fuzziness(Fuzziness.AUTO);
+//            boolQueryBuilder.should(fuzzyQuery);
+//        }
+//
+//        // 按内容检索
+//        if (StringUtils.isNotBlank(content)) {
+//            QueryBuilder fuzzyQuery = QueryBuilders.fuzzyQuery("content", content)
+//                    .fuzziness(Fuzziness.AUTO);
+//            boolQueryBuilder.should(fuzzyQuery);
+//        }
+//        // 排序
+//        SortBuilder<?> sortBuilder = SortBuilders.scoreSort();
+//        if (StringUtils.isNotBlank(sortField)) {
+//            sortBuilder = SortBuilders.fieldSort(sortField);
+//            sortBuilder.order(CommonConstant.SORT_ORDER_ASC.equals(sortOrder) ? SortOrder.ASC : SortOrder.DESC);
+//        }
+//        // 分页
+//        PageRequest pageRequest = PageRequest.of((int) current, (int) pageSize);
+//        // 构造查询
+//        NativeSearchQuery searchQuery = new NativeSearchQueryBuilder().withQuery(boolQueryBuilder)
+//                .withPageable(pageRequest).withSorts(sortBuilder).build();
+//        SearchHits<PostEsDTO> searchHits = elasticsearchRestTemplate.search(searchQuery, PostEsDTO.class);
+//        Page<Post> page = new Page<>();
+//        page.setTotal(searchHits.getTotalHits());
+//        List<Post> resourceList = new ArrayList<>();
+//        // 查出结果后，从 db 获取最新动态数据（比如点赞数）
+//        if (searchHits.hasSearchHits()) {
+//            List<SearchHit<PostEsDTO>> searchHitList = searchHits.getSearchHits();
+//            List<Long> postIdList = searchHitList.stream().map(searchHit -> searchHit.getContent().getId())
+//                    .collect(Collectors.toList());
+//            List<Post> postList = baseMapper.selectBatchIds(postIdList);
+//            if (postList != null) {
+//                Map<Long, List<Post>> idPostMap = postList.stream().collect(Collectors.groupingBy(Post::getId));
+//                postIdList.forEach(postId -> {
+//                    if (idPostMap.containsKey(postId)) {
+//                        resourceList.add(idPostMap.get(postId).get(0));
+//                    } else {
+//                        // 从 es 清空 db 已物理删除的数据
+//                        String delete = elasticsearchRestTemplate.delete(String.valueOf(postId), PostEsDTO.class);
+//                        log.info("delete post {}", delete);
+//                    }
+//                });
+//            }
+//        }
+//        page.setRecords(resourceList);
+//        return page;
+//    }
 
     @Override
     public PostVO getPostVO(Post post, HttpServletRequest request) {
