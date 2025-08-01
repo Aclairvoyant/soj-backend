@@ -1,6 +1,5 @@
 package com.sjdddd.sojbackend;
 
-import com.sjdddd.sojbackend.config.WxOpenConfig;
 import javax.annotation.Resource;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -8,10 +7,10 @@ import org.springframework.boot.test.context.SpringBootTest;
 /**
  * 主类测试
  *
-  
+
  */
 @SpringBootTest
-class MainApplicationTests {
+public class MainApplicationTests {
 
     @Resource
     private WxOpenConfig wxOpenConfig;

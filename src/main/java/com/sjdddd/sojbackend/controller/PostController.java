@@ -4,6 +4,8 @@ import com.baomidou.mybatisplus.core.toolkit.StringUtils;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.google.gson.Gson;
 import com.sjdddd.sojbackend.annotation.AuthCheck;
+import com.sjdddd.sojbackend.annotation.PermissionCheck;
+import com.sjdddd.sojbackend.annotation.ResourcePermission;
 import com.sjdddd.sojbackend.common.BaseResponse;
 import com.sjdddd.sojbackend.common.DeleteRequest;
 import com.sjdddd.sojbackend.common.ErrorCode;
@@ -95,19 +97,19 @@ public class PostController {
      */
     @PostMapping("/delete")
     @ApiOperation("删除帖子")
+    @ResourcePermission(resourceType = "post", resourceIdParam = "deleteRequest.id", action = "delete")
     public BaseResponse<Boolean> deletePost(@RequestBody DeleteRequest deleteRequest, HttpServletRequest request) {
         if (deleteRequest == null || deleteRequest.getId() <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
-        User user = userService.getLoginUser(request);
         long id = deleteRequest.getId();
         // 判断是否存在
         Post oldPost = postService.getById(id);
         ThrowUtils.throwIf(oldPost == null, ErrorCode.NOT_FOUND_ERROR);
-        // 仅本人或管理员可删除
-        if (!oldPost.getUserId().equals(user.getId()) && !userService.isAdmin(request)) {
-            throw new BusinessException(ErrorCode.NO_AUTH_ERROR);
-        }
+
+        // 权限检查由@ResourcePermission注解处理
+        // 允许帖子所有者删除自己的帖子，管理员需要有post_manage:delete权限才能删除他人帖子
+
         boolean b = postService.removeById(id);
         return ResultUtils.success(b);
     }
@@ -121,6 +123,7 @@ public class PostController {
     @PostMapping("/update")
     @ApiOperation("更新帖子(仅管理员)")
     @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
+    @PermissionCheck(permissions = "post_manage:edit")
     public BaseResponse<Boolean> updatePost(@RequestBody PostUpdateRequest postUpdateRequest) {
         if (postUpdateRequest == null || postUpdateRequest.getId() <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
@@ -232,16 +235,16 @@ public class PostController {
      * @param request
      * @return
      */
-    @PostMapping("/search/page/vo")
-    @ApiOperation("分页搜索帖子(ES查询)")
-    public BaseResponse<Page<PostVO>> searchPostVOByPage(@RequestBody PostQueryRequest postQueryRequest,
-                                                         HttpServletRequest request) {
-        long size = postQueryRequest.getPageSize();
-        // 限制爬虫
-        ThrowUtils.throwIf(size > 20, ErrorCode.PARAMS_ERROR);
-        Page<Post> postPage = postService.searchFromEs(postQueryRequest);
-        return ResultUtils.success(postService.getPostVOPage(postPage, request));
-    }
+//    @PostMapping("/search/page/vo")
+//    @ApiOperation("分页搜索帖子(ES查询)")
+//    public BaseResponse<Page<PostVO>> searchPostVOByPage(@RequestBody PostQueryRequest postQueryRequest,
+//                                                         HttpServletRequest request) {
+//        long size = postQueryRequest.getPageSize();
+//        // 限制爬虫
+//        ThrowUtils.throwIf(size > 20, ErrorCode.PARAMS_ERROR);
+//        Page<Post> postPage = postService.searchFromEs(postQueryRequest);
+//        return ResultUtils.success(postService.getPostVOPage(postPage, request));
+//    }
 
     /**
      * 编辑

@@ -14,7 +14,7 @@ import java.util.Map;
  */
 @Mapper
 public interface UnifiedMessageMapper extends BaseMapper<UnifiedMessage> {
-    
+
     /**
      * 获取用户各分类未读消息数量
      */
@@ -22,7 +22,7 @@ public interface UnifiedMessageMapper extends BaseMapper<UnifiedMessage> {
             "WHERE recipient_id = #{userId} AND status = 0 AND is_delete = 0 " +
             "GROUP BY category")
     List<Map<String, Object>> getUserUnreadCountByCategory(@Param("userId") Long userId);
-    
+
     /**
      * 获取消息统计信息
      */
@@ -34,7 +34,7 @@ public interface UnifiedMessageMapper extends BaseMapper<UnifiedMessage> {
             "FROM unified_message " +
             "WHERE recipient_id = #{userId} AND is_delete = 0")
     Map<String, Object> getUserMessageStatistics(@Param("userId") Long userId);
-    
+
     /**
      * 获取系统消息统计
      */
@@ -48,7 +48,7 @@ public interface UnifiedMessageMapper extends BaseMapper<UnifiedMessage> {
             "GROUP BY DATE(create_time), category " +
             "ORDER BY date_key DESC")
     List<Map<String, Object>> getSystemMessageStatistics(@Param("days") int days);
-    
+
     /**
      * 清理过期消息
      */
@@ -56,7 +56,7 @@ public interface UnifiedMessageMapper extends BaseMapper<UnifiedMessage> {
             "WHERE expire_time IS NOT NULL AND expire_time < NOW() " +
             "LIMIT 1000")
     int cleanExpiredMessages();
-    
+
     /**
      * 清理已删除消息
      */

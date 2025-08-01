@@ -3,7 +3,7 @@ spring:
   application:
     name:soj-backend
   jackson:
-    time-zone: UTC
+    time-zone: Asia/Shanghai
     date-format: yyyy-MM-dd HH:mm:ss
   # 默认 dev 环境
   profiles:
@@ -66,27 +66,7 @@ mybatis-plus:
       logic-delete-field: isDelete # 全局逻辑删除的实体字段名
       logic-delete-value: 1 # 逻辑已删除值（默认为 1）
       logic-not-delete-value: 0 # 逻辑未删除值（默认为 0）
-# 微信相关
-wx:
-  # 微信公众平台
-  # todo 需替换配置
-  mp:
-    token: xxx
-    aesKey: xxx
-    appId: xxx
-    secret: xxx
-    config-storage:
-      http-client-type: HttpClient
-      key-prefix: wx
-      redis:
-        host: 127.0.0.1
-        port: 6379
-      type: Memory
-  # 微信开放平台
-  # todo 需替换配置
-  open:
-    appId: xxx
-    appSecret: xxx
+
 # 对象存储
 cos:
   client:
@@ -105,3 +85,19 @@ aliyun:
 # 代码沙箱配置
 codesandbox:
   type: remote
+
+decorator:
+  datasource:
+    p6spy:
+      # 日志格式
+      log-format: "\ntook: %(executionTime) ms || sql: %(sql)\n"
+      # 自定义日志类
+      logging: slf4j
+      custom-appender-class: com.sjdddd.sojbackend.config.StdoutLogger
+
+# 比赛相关配置
+contest:
+  ranking:
+    # 启动时是否自动同步排名数据（建议设置为false，避免删除现有数据）
+    sync-on-startup: false
+

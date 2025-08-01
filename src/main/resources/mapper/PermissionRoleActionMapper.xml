@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.sjdddd.sojbackend.mapper.PermissionRoleActionMapper">
+    <resultMap id="BaseResultMap" type="com.sjdddd.sojbackend.model.entity.PermissionRoleAction">
+        <id property="id" column="id" jdbcType="BIGINT"/>
+        <result property="roleId" column="roleId" jdbcType="BIGINT"/>
+        <result property="actionId" column="actionId" jdbcType="BIGINT"/>
+        <result property="createTime" column="createTime" jdbcType="TIMESTAMP"/>
+    </resultMap>
+
+    <sql id="Base_Column_List">
+        id,roleId,actionId,createTime
+    </sql>
+
+    <select id="selectActionIdsByRoleId" resultType="java.lang.Long">
+        SELECT actionId
+        FROM permission_role_action
+        WHERE roleId = #{roleId}
+    </select>
+
+    <select id="selectActionIdsByRoleCode" resultType="java.lang.Long">
+        SELECT pra.actionId
+        FROM permission_role_action pra
+        INNER JOIN permission_role pr ON pra.roleId = pr.id
+        WHERE pr.roleCode = #{roleCode} AND pr.isDelete = 0
+    </select>
+
+    <select id="selectRoleIdsByActionId" resultType="java.lang.Long">
+        SELECT roleId
+        FROM permission_role_action
+        WHERE actionId = #{actionId}
+    </select>
+
+    <delete id="deleteBatchByRoleId">
+        DELETE FROM permission_role_action
+        WHERE roleId = #{roleId}
+    </delete>
+
+    <insert id="insertBatch">
+        INSERT INTO permission_role_action (roleId, actionId, createTime)
+        VALUES
+        <foreach collection="roleActions" item="item" separator=",">
+            (#{item.roleId}, #{item.actionId}, #{item.createTime})
+        </foreach>
+    </insert>
+
+    <select id="checkRoleHasAction" resultType="java.lang.Integer">
+        SELECT COUNT(*)
+        FROM permission_role_action
+        WHERE roleId = #{roleId} AND actionId = #{actionId}
+    </select>
+
+    <select id="checkRoleCodeHasActionCode" resultType="java.lang.Integer">
+        SELECT COUNT(*)
+        FROM permission_role_action pra
+        INNER JOIN permission_role pr ON pra.roleId = pr.id
+        INNER JOIN permission_action pa ON pra.actionId = pa.id
+        WHERE pr.roleCode = #{roleCode} AND pa.actionCode = #{actionCode}
+        AND pr.isDelete = 0 AND pa.isDelete = 0
+    </select>
+
+    <select id="selectActionDetailsByRoleId" resultType="com.sjdddd.sojbackend.model.vo.permission.PermissionActionVO">
+        SELECT
+            pa.id,
+            pa.actionName,
+            pa.actionCode,
+            pa.moduleId,
+            pm.moduleName,
+            pm.moduleCode,
+            pa.description,
+            pa.createTime,
+            pa.updateTime
+        FROM permission_role_action pra
+        INNER JOIN permission_action pa ON pra.actionId = pa.id
+        INNER JOIN permission_module pm ON pa.moduleId = pm.id
+        WHERE pra.roleId = #{roleId}
+        AND pa.isDelete = 0
+        AND pm.isDelete = 0
+        ORDER BY pm.sortOrder ASC
+    </select>
+</mapper>

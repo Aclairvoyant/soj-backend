@@ -2,35 +2,35 @@ package com.sjdddd.sojbackend.controller;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.sjdddd.sojbackend.annotation.AuthCheck;
+import com.sjdddd.sojbackend.annotation.PermissionCheck;
 import com.sjdddd.sojbackend.common.BaseResponse;
 import com.sjdddd.sojbackend.common.DeleteRequest;
 import com.sjdddd.sojbackend.common.ErrorCode;
 import com.sjdddd.sojbackend.common.ResultUtils;
-import com.sjdddd.sojbackend.config.WxOpenConfig;
-import com.sjdddd.sojbackend.constant.FileConstant;
 import com.sjdddd.sojbackend.constant.UserConstant;
 import com.sjdddd.sojbackend.exception.BusinessException;
 import com.sjdddd.sojbackend.exception.ThrowUtils;
 import com.sjdddd.sojbackend.model.dto.user.*;
-import com.sjdddd.sojbackend.model.entity.QuestionSolve;
 import com.sjdddd.sojbackend.model.entity.User;
-import com.sjdddd.sojbackend.model.enums.FileUploadBizEnum;
 import com.sjdddd.sojbackend.model.vo.LoginUserVO;
 import com.sjdddd.sojbackend.model.vo.PersonalDataVO;
 import com.sjdddd.sojbackend.model.vo.UserVO;
 import com.sjdddd.sojbackend.service.QuestionSolveService;
 import com.sjdddd.sojbackend.service.UserService;
+import com.sjdddd.sojbackend.service.PermissionLogService;
+import com.sjdddd.sojbackend.service.RoleService;
+import com.sjdddd.sojbackend.model.entity.PermissionRole;
+import com.sjdddd.sojbackend.utils.NetUtils;
 import java.util.List;
+import java.util.Map;
+import java.util.HashMap;
 import javax.annotation.Resource;
 import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletResponse;
 
 import io.swagger.annotations.Api;
 import io.swagger.annotations.ApiOperation;
 import lombok.extern.slf4j.Slf4j;
-import me.chanjar.weixin.common.bean.WxOAuth2UserInfo;
-import me.chanjar.weixin.common.bean.oauth2.WxOAuth2AccessToken;
-import me.chanjar.weixin.mp.api.WxMpService;
+
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.BeanUtils;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -56,7 +56,10 @@ public class UserController {
     private QuestionSolveService questionSolveService;
 
     @Resource
-    private WxOpenConfig wxOpenConfig;
+    private PermissionLogService permissionLogService;
+
+    @Resource
+    private RoleService roleService;
 
     // region 登录相关
 
@@ -99,7 +102,8 @@ public class UserController {
      */
     @PostMapping("/register")
     @ApiOperation("用户注册")
-    public BaseResponse<Long> userRegister(@RequestBody UserRegisterRequest userRegisterRequest) {
+    public BaseResponse<Long> userRegister(@RequestBody UserRegisterRequest userRegisterRequest,
+                                         HttpServletRequest request) {
         if (userRegisterRequest == null) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
@@ -111,8 +115,61 @@ public class UserController {
         if (StringUtils.isAnyBlank(userAccount, userPassword, checkPassword)) {
             return null;
         }
-        long result = userService.userRegister(userAccount, userPassword, checkPassword, email, emailCode);
-        return ResultUtils.success(result);
+
+        String clientIp = NetUtils.getIpAddress(request);
+        String userAgent = request.getHeader("User-Agent");
+
+        try {
+            long result = userService.userRegister(userAccount, userPassword, checkPassword, email, emailCode);
+
+            // 记录用户注册日志 - 系统操作日志
+            Map<String, Object> operationDetails = new HashMap<>();
+            operationDetails.put("userAccount", userAccount);
+            operationDetails.put("email", email);
+            operationDetails.put("registrationSource", "SELF_REGISTER");
+
+            permissionLogService.recordOperationLogAsync(
+                null, // 用户自注册，没有操作人
+                "SYSTEM",
+                "USER_REGISTER",
+                "USER",
+                result,
+                userAccount,
+                operationDetails,
+                true,
+                null,
+                clientIp,
+                userAgent
+            );
+
+            log.info("用户注册成功，用户ID: {}, 用户账号: {}, IP: {}", result, userAccount, clientIp);
+
+            return ResultUtils.success(result);
+        } catch (Exception e) {
+            // 记录失败的注册日志
+            Map<String, Object> operationDetails = new HashMap<>();
+            operationDetails.put("userAccount", userAccount);
+            operationDetails.put("email", email);
+            operationDetails.put("registrationSource", "SELF_REGISTER");
+
+            permissionLogService.recordOperationLogAsync(
+                null,
+                "SYSTEM",
+                "USER_REGISTER",
+                "USER",
+                null,
+                userAccount,
+                operationDetails,
+                false,
+                e.getMessage(),
+                clientIp,
+                userAgent
+            );
+
+            log.error("用户注册失败，用户账号: {}, IP: {}, 错误: {}", userAccount, clientIp, e.getMessage());
+
+            throw e;
+        }
     }
 
     /**
@@ -135,31 +192,6 @@ public class UserController {
         }
         LoginUserVO loginUserVO = userService.userLogin(userAccount, userPassword, request);
         return ResultUtils.success(loginUserVO);
-    }
-
-    /**
-     * 用户登录（微信开放平台）
-     */
-    @Deprecated
-    @GetMapping("/login/wx_open")
-    @ApiOperation("用户登录（微信开放平台")
-    public BaseResponse<LoginUserVO> userLoginByWxOpen(HttpServletRequest request, HttpServletResponse response,
-            @RequestParam("code") String code) {
-        WxOAuth2AccessToken accessToken;
-        try {
-            WxMpService wxService = wxOpenConfig.getWxMpService();
-            accessToken = wxService.getOAuth2Service().getAccessToken(code);
-            WxOAuth2UserInfo userInfo = wxService.getOAuth2Service().getUserInfo(accessToken, code);
-            String unionId = userInfo.getUnionId();
-            String mpOpenId = userInfo.getOpenid();
-            if (StringUtils.isAnyBlank(unionId, mpOpenId)) {
-                throw new BusinessException(ErrorCode.SYSTEM_ERROR, "登录失败，系统错误");
-            }
-            return ResultUtils.success(userService.userLoginByMpOpen(userInfo, request));
-        } catch (Exception e) {
-            log.error("userLoginByWxOpen error", e);
-            throw new BusinessException(ErrorCode.SYSTEM_ERROR, "登录失败，系统错误");
-        }
     }
 
     /**
@@ -205,15 +237,87 @@ public class UserController {
     @PostMapping("/add")
     @ApiOperation("创建用户 (仅管理员)")
     @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
+    @PermissionCheck(permissions = "user_manage:create")
     public BaseResponse<Long> addUser(@RequestBody UserAddRequest userAddRequest, HttpServletRequest request) {
         if (userAddRequest == null) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
+
+        User loginUser = userService.getLoginUser(request);
+        String clientIp = NetUtils.getIpAddress(request);
+        String userAgent = request.getHeader("User-Agent");
+
         User user = new User();
         BeanUtils.copyProperties(userAddRequest, user);
-        boolean result = userService.save(user);
-        ThrowUtils.throwIf(!result, ErrorCode.OPERATION_ERROR);
-        return ResultUtils.success(user.getId());
+
+        // 如果没有指定roleId，分配默认角色
+        if (user.getRoleId() == null) {
+            PermissionRole defaultRole = roleService.getRoleByCode("user");
+            if (defaultRole != null) {
+                user.setRoleId(defaultRole.getId());
+                user.setPermissionVersion(1);
+                log.info("管理员 {} 创建用户 {}，自动分配默认角色: user (ID: {})",
+                        loginUser.getUserAccount(), user.getUserAccount(), defaultRole.getId());
+            } else {
+                log.warn("未找到默认角色 'user'，用户 {} 将不分配角色", user.getUserAccount());
+            }
+        }
+
+        try {
+            boolean result = userService.save(user);
+            ThrowUtils.throwIf(!result, ErrorCode.OPERATION_ERROR);
+
+            // 记录权限操作日志
+            Map<String, Object> operationDetails = new HashMap<>();
+            operationDetails.put("userAccount", user.getUserAccount());
+            operationDetails.put("userName", user.getUserName());
+            operationDetails.put("userRole", user.getUserRole());
+            operationDetails.put("roleId", user.getRoleId());
+            operationDetails.put("userEmail", user.getEmail());
+
+            permissionLogService.recordOperationLogAsync(
+                loginUser.getId(),
+                loginUser.getUserName(),
+                "CREATE_USER",
+                "USER",
+                user.getId(),
+                user.getUserAccount(),
+                operationDetails,
+                true,
+                null,
+                clientIp,
+                userAgent
+            );
+
+            log.info("管理员 {} 创建用户成功，用户ID: {}, 用户账号: {}",
+                    loginUser.getUserAccount(), user.getId(), user.getUserAccount());
+
+            return ResultUtils.success(user.getId());
+        } catch (Exception e) {
+            // 记录失败的操作日志
+            Map<String, Object> operationDetails = new HashMap<>();
+            operationDetails.put("userAccount", userAddRequest.getUserAccount());
+            operationDetails.put("userName", userAddRequest.getUserName());
+
+            permissionLogService.recordOperationLogAsync(
+                loginUser.getId(),
+                loginUser.getUserName(),
+                "CREATE_USER",
+                "USER",
+                null,
+                userAddRequest.getUserAccount(),
+                operationDetails,
+                false,
+                e.getMessage(),
+                clientIp,
+                userAgent
+            );
+
+            log.error("管理员 {} 创建用户失败，用户账号: {}, 错误: {}",
+                    loginUser.getUserAccount(), userAddRequest.getUserAccount(), e.getMessage());
+
+            throw e;
+        }
     }
 
     /**
@@ -226,12 +330,82 @@ public class UserController {
     @PostMapping("/delete")
     @ApiOperation("删除用户 (仅管理员)")
     @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
+    @PermissionCheck(permissions = "user_manage:delete")
     public BaseResponse<Boolean> deleteUser(@RequestBody DeleteRequest deleteRequest, HttpServletRequest request) {
         if (deleteRequest == null || deleteRequest.getId() <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
-        boolean b = userService.removeById(deleteRequest.getId());
-        return ResultUtils.success(b);
+
+        User loginUser = userService.getLoginUser(request);
+        String clientIp = NetUtils.getIpAddress(request);
+        String userAgent = request.getHeader("User-Agent");
+
+        // 获取要删除的用户信息用于记录日志
+        User targetUser = userService.getById(deleteRequest.getId());
+
+        try {
+            boolean result = userService.removeById(deleteRequest.getId());
+
+            // 记录权限操作日志
+            Map<String, Object> operationDetails = new HashMap<>();
+            if (targetUser != null) {
+                operationDetails.put("userAccount", targetUser.getUserAccount());
+                operationDetails.put("userName", targetUser.getUserName());
+                operationDetails.put("userRole", targetUser.getUserRole());
+                operationDetails.put("deletedUserId", targetUser.getId());
+            }
+
+            permissionLogService.recordOperationLogAsync(
+                loginUser.getId(),
+                loginUser.getUserName(),
+                "DELETE_USER",
+                "USER",
+                deleteRequest.getId(),
+                targetUser != null ? targetUser.getUserAccount() : "未知用户",
+                operationDetails,
+                result,
+                result ? null : "删除用户失败",
+                clientIp,
+                userAgent
+            );
+
+            if (result) {
+                log.info("管理员 {} 删除用户成功，用户ID: {}, 用户账号: {}",
+                        loginUser.getUserAccount(), deleteRequest.getId(),
+                        targetUser != null ? targetUser.getUserAccount() : "未知");
+            } else {
+                log.warn("管理员 {} 删除用户失败，用户ID: {}",
+                        loginUser.getUserAccount(), deleteRequest.getId());
+            }
+
+            return ResultUtils.success(result);
+        } catch (Exception e) {
+            // 记录失败的操作日志
+            Map<String, Object> operationDetails = new HashMap<>();
+            operationDetails.put("targetUserId", deleteRequest.getId());
+            if (targetUser != null) {
+                operationDetails.put("userAccount", targetUser.getUserAccount());
+            }
+
+            permissionLogService.recordOperationLogAsync(
+                loginUser.getId(),
+                loginUser.getUserName(),
+                "DELETE_USER",
+                "USER",
+                deleteRequest.getId(),
+                targetUser != null ? targetUser.getUserAccount() : "未知用户",
+                operationDetails,
+                false,
+                e.getMessage(),
+                clientIp,
+                userAgent
+            );
+
+            log.error("管理员 {} 删除用户失败，用户ID: {}, 错误: {}",
+                    loginUser.getUserAccount(), deleteRequest.getId(), e.getMessage());
+
+            throw e;
+        }
     }
 
     /**
@@ -244,6 +418,7 @@ public class UserController {
     @PostMapping("/update")
     @ApiOperation("更新用户 (仅管理员)")
     @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
+    @PermissionCheck(permissions = "user_manage:edit")
     public BaseResponse<Boolean> updateUser(@RequestBody UserUpdateRequest userUpdateRequest,
             HttpServletRequest request) {
         if (userUpdateRequest == null || userUpdateRequest.getId() == null) {
@@ -266,6 +441,7 @@ public class UserController {
     @GetMapping("/get")
     @ApiOperation("根据 id 获取用户(仅管理员)")
     @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
+    @PermissionCheck(permissions = "user_manage:view")
     public BaseResponse<User> getUserById(long id, HttpServletRequest request) {
         if (id <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
@@ -300,6 +476,7 @@ public class UserController {
     @PostMapping("/list/page")
     @ApiOperation("分页获取用户列表(仅管理员)")
     @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
+    @PermissionCheck(permissions = "user_manage:view")
     public BaseResponse<Page<User>> listUserByPage(@RequestBody UserQueryRequest userQueryRequest,
             HttpServletRequest request) {
         long current = userQueryRequest.getCurrent();
@@ -351,13 +528,88 @@ public class UserController {
         if (userUpdateMyRequest == null) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
+
         User loginUser = userService.getLoginUser(request);
+        String clientIp = NetUtils.getIpAddress(request);
+        String userAgent = request.getHeader("User-Agent");
+
+        // 获取更新前的用户信息用于记录日志
+        User originalUser = userService.getById(loginUser.getId());
+
         User user = new User();
         BeanUtils.copyProperties(userUpdateMyRequest, user);
         user.setId(loginUser.getId());
-        boolean result = userService.updateById(user);
-        ThrowUtils.throwIf(!result, ErrorCode.OPERATION_ERROR);
-        return ResultUtils.success(true);
+
+        try {
+            boolean result = userService.updateById(user);
+            ThrowUtils.throwIf(!result, ErrorCode.OPERATION_ERROR);
+
+            // 记录用户自更新个人信息日志
+            Map<String, Object> operationDetails = new HashMap<>();
+            operationDetails.put("userId", loginUser.getId());
+            if (originalUser != null) {
+                // 记录具体变更字段（排除敏感信息）
+                Map<String, Object> changes = new HashMap<>();
+                if (userUpdateMyRequest.getUserName() != null &&
+                    !userUpdateMyRequest.getUserName().equals(originalUser.getUserName())) {
+                    HashMap<Object, Object> map = new HashMap<>();
+                    map.put("from", originalUser.getUserName());
+                    map.put("to", userUpdateMyRequest.getUserName());
+                    changes.put("userName", map);
+                }
+                if (userUpdateMyRequest.getUserProfile() != null &&
+                    !userUpdateMyRequest.getUserProfile().equals(originalUser.getUserProfile())) {
+                    changes.put("userProfile", "用户简介已更新");
+                }
+                if (userUpdateMyRequest.getUserAvatar() != null &&
+                    !userUpdateMyRequest.getUserAvatar().equals(originalUser.getUserAvatar())) {
+                    changes.put("userAvatar", "用户头像已更新");
+                }
+
+                operationDetails.put("changes", changes);
+            }
+
+            permissionLogService.recordOperationLogAsync(
+                loginUser.getId(),
+                loginUser.getUserName(),
+                "UPDATE_SELF_INFO",
+                "USER",
+                loginUser.getId(),
+                loginUser.getUserAccount(),
+                operationDetails,
+                result,
+                result ? null : "更新个人信息失败",
+                clientIp,
+                userAgent
+            );
+
+            log.info("用户 {} 更新个人信息成功", loginUser.getUserAccount());
+
+            return ResultUtils.success(true);
+        } catch (Exception e) {
+            // 记录失败的操作日志
+            Map<String, Object> operationDetails = new HashMap<>();
+            operationDetails.put("userId", loginUser.getId());
+            operationDetails.put("userAccount", loginUser.getUserAccount());
+
+            permissionLogService.recordOperationLogAsync(
+                loginUser.getId(),
+                loginUser.getUserName(),
+                "UPDATE_SELF_INFO",
+                "USER",
+                loginUser.getId(),
+                loginUser.getUserAccount(),
+                operationDetails,
+                false,
+                e.getMessage(),
+                clientIp,
+                userAgent
+            );
+
+            log.error("用户 {} 更新个人信息失败，错误: {}", loginUser.getUserAccount(), e.getMessage());
+
+            throw e;
+        }
     }
 
     /**

@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.google.gson.Gson;
 import com.sjdddd.sojbackend.annotation.AuthCheck;
+import com.sjdddd.sojbackend.annotation.PermissionCheck;
 import com.sjdddd.sojbackend.common.BaseResponse;
 import com.sjdddd.sojbackend.common.DeleteRequest;
 import com.sjdddd.sojbackend.common.ErrorCode;
@@ -96,6 +97,7 @@ public class QuestionController {
     @PostMapping("/add")
     @ApiOperation("新增题目")
     @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
+    @PermissionCheck(permissions = "question_manage:create")
     @CacheEvict(value = "questionPage", allEntries = true)
     public BaseResponse<Long> addQuestion(@RequestBody QuestionAddRequest questionAddRequest, HttpServletRequest request) {
         if (questionAddRequest == null) {
@@ -140,6 +142,7 @@ public class QuestionController {
     @PostMapping("/delete")
     @ApiOperation("删除题目")
     @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
+    @PermissionCheck(permissions = "question_manage:delete")
     @CacheEvict(value = {"question", "questionPage"}, allEntries = true)
     public BaseResponse<Boolean> deleteQuestion(@RequestBody DeleteRequest deleteRequest, HttpServletRequest request) {
         if (deleteRequest == null || deleteRequest.getId() <= 0) {
@@ -171,6 +174,7 @@ public class QuestionController {
     @PostMapping("/update")
     @ApiOperation("更新题目")
     @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
+    @PermissionCheck(permissions = "question_manage:edit")
     public BaseResponse<Boolean> updateQuestion(@RequestBody QuestionUpdateRequest questionUpdateRequest) {
         if (questionUpdateRequest == null || questionUpdateRequest.getId() <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
@@ -239,6 +243,7 @@ public class QuestionController {
      */
     @GetMapping("/get")
     @ApiOperation("根据id获取题目详情")
+    @PermissionCheck(permissions = "question_manage:view")
     public BaseResponse<Question> getQuestionById(long id, HttpServletRequest request) {
         if (id <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
@@ -249,7 +254,7 @@ public class QuestionController {
         }
         User loginUser = userService.getLoginUser(request);
         // 仅本人或管理员可查看
-        if (!question.getUserId().equals(loginUser.getId()) && userService.isAdmin(loginUser)) {
+        if (!question.getUserId().equals(loginUser.getId()) && !userService.isAdmin(loginUser)) {
             throw new BusinessException(ErrorCode.NO_AUTH_ERROR);
         }
         return ResultUtils.success(question);
@@ -352,6 +357,7 @@ public class QuestionController {
     @ApiOperation("分页获取题目列表（仅管理员）")
     @PostMapping("/list/page")
     @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
+    @PermissionCheck(permissions = "question_manage:view")
     public BaseResponse<Page<Question>> listQuestionByPage(@RequestBody QuestionQueryRequest questionQueryRequest,
                                                            HttpServletRequest request) {
         long current = questionQueryRequest.getCurrent();
