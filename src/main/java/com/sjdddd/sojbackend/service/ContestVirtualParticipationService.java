@@ -1,6 +1,6 @@
 package com.sjdddd.sojbackend.service;
 
-import com.baomidou.mybatisplus.extension.service.IService;
+import com.baomidou.mybatisplus.spring.service.IService;
 import com.sjdddd.sojbackend.model.entity.ContestVirtualParticipation;
 import com.sjdddd.sojbackend.model.vo.contest.VirtualParticipationVO;
 
@@ -16,6 +16,7 @@ public interface ContestVirtualParticipationService extends IService<ContestVirt
      * 开始虚拟参赛
      */
     Long startVirtualParticipation(Long contestId, Long userId);
+    Long startVirtualParticipation(Long contestId, Long userId, Integer duration);
 
     /**
      * 结束虚拟参赛

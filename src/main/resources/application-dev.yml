@@ -1,0 +1,27 @@
+# 开发环境配置
+server:
+  port: ${SERVER_PORT:8081}
+  address: 0.0.0.0
+
+spring:
+  cloud:
+    nacos:
+      discovery:
+        enabled: ${NACOS_ENABLED:false}
+      config:
+        enabled: ${NACOS_CONFIG_ENABLED:false}
+      server:
+        enabled: false
+
+mybatis-plus:
+  configuration:
+    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+
+# 开发环境日志级别
+logging:
+  level:
+    com.sjdddd.sojbackend: DEBUG
+    org.springframework.cloud.nacos: WARN
+
+sandbox:
+  auth-secret: ${SANDBOX_AUTH_SECRET:soj-dev-secret-change-in-prod}

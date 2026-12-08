@@ -2,8 +2,7 @@ package com.sjdddd.sojbackend.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
-import com.google.gson.Gson;
+import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
 import com.sjdddd.sojbackend.common.ErrorCode;
 import com.sjdddd.sojbackend.constant.CommonConstant;
 import com.sjdddd.sojbackend.exception.BusinessException;
@@ -17,14 +16,13 @@ import com.sjdddd.sojbackend.model.vo.UserVO;
 import com.sjdddd.sojbackend.service.AnnouncementService;
 import com.sjdddd.sojbackend.service.UserService;
 import com.sjdddd.sojbackend.utils.SqlUtils;
-import org.apache.commons.collections4.CollectionUtils;
+import com.baomidou.mybatisplus.core.toolkit.CollectionUtils;
 import org.apache.commons.lang3.ObjectUtils;
 import org.apache.commons.lang3.StringUtils;
-import org.springframework.data.elasticsearch.core.ElasticsearchRestTemplate;
 import org.springframework.stereotype.Service;
 
-import javax.annotation.Resource;
-import javax.servlet.http.HttpServletRequest;
+import jakarta.annotation.Resource;
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -72,7 +70,17 @@ public class AnnouncementServiceImpl extends ServiceImpl<AnnouncementMapper, Ann
      */
     @Override
     public QueryWrapper<Announcement> getQueryWrapper(AnnouncementQueryRequest announcementQueryRequest) {
+        return buildQuery(announcementQueryRequest, 0);
+    }
+
+    @Override
+    public QueryWrapper<Announcement> getManagementQuery(AnnouncementQueryRequest request) {
+        return buildQuery(request, request == null ? null : request.getStatus());
+    }
+
+    private QueryWrapper<Announcement> buildQuery(AnnouncementQueryRequest announcementQueryRequest, Integer status) {
         QueryWrapper<Announcement> queryWrapper = new QueryWrapper<>();
+        queryWrapper.eq(status != null, "status", status);
         if (announcementQueryRequest == null) {
             return queryWrapper;
         }
@@ -87,7 +95,7 @@ public class AnnouncementServiceImpl extends ServiceImpl<AnnouncementMapper, Ann
 
         // 拼接查询条件
         if (StringUtils.isNotBlank(searchText)) {
-            queryWrapper.like("title", searchText).or().like("content", searchText);
+            queryWrapper.and(w -> w.like("title", searchText).or().like("content", searchText));
         }
         queryWrapper.like(StringUtils.isNotBlank(title), "title", title);
         queryWrapper.like(StringUtils.isNotBlank(content), "content", content);
@@ -146,16 +154,15 @@ public class AnnouncementServiceImpl extends ServiceImpl<AnnouncementMapper, Ann
 
     @Override
     public List<Announcement> getByTitleOrContent(String titleOrContent) {
-        QueryWrapper<Announcement> queryWrapper = new QueryWrapper<>();
-        queryWrapper.like("title", titleOrContent).or().like("content", titleOrContent);
+        QueryWrapper<Announcement> queryWrapper = new QueryWrapper<Announcement>().eq("status", 0);
+        queryWrapper.and(w -> w.like("title", titleOrContent).or().like("content", titleOrContent));
         return baseMapper.selectList(queryWrapper);
     }
 
     @Override
     public List<Announcement> getAllVisibleAnnouncements() {
-        QueryWrapper<Announcement> queryWrapper = new QueryWrapper<>();
-        queryWrapper.eq("status", 0) // 状态为0，即可见
-                .eq("isDelete", 0); // 未被删除
+        QueryWrapper<Announcement> queryWrapper = new QueryWrapper<Announcement>().eq("status", 0);
+        queryWrapper.eq("isDelete", 0); // 未被删除
         return list(queryWrapper);
     }
 

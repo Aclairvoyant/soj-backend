@@ -29,7 +29,7 @@ public class JudgeManager {
         QuestionSubmit questionSubmit = judgeContext.getQuestionSubmit();
         String language = questionSubmit.getLanguage();
         JudgeStrategy judgeStrategy = new DefaultJudgeStrategy();
-        if ("java".equals(language)) {
+        if ("java".equalsIgnoreCase(language)) {
             judgeStrategy = new JavaJudgeStrategy();
         }
         return judgeStrategy.doJudge(judgeContext);

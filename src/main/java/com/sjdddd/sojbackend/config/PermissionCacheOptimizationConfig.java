@@ -2,16 +2,14 @@ package com.sjdddd.sojbackend.config;
 
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.CacheManager;
-import org.springframework.cache.annotation.EnableCaching;
 import org.springframework.cache.interceptor.KeyGenerator;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.context.annotation.Primary;
 import org.springframework.data.redis.cache.RedisCacheConfiguration;
 import org.springframework.data.redis.cache.RedisCacheManager;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
-import org.springframework.data.redis.serializer.GenericJackson2JsonRedisSerializer;
 import org.springframework.data.redis.serializer.RedisSerializationContext;
+import org.springframework.data.redis.serializer.RedisSerializer;
 import org.springframework.data.redis.serializer.StringRedisSerializer;
 
 import java.lang.reflect.Method;
@@ -26,7 +24,6 @@ import java.util.Map;
  * @author sjdddd
  */
 @Configuration
-@EnableCaching
 @Slf4j
 public class PermissionCacheOptimizationConfig {
 
@@ -34,13 +31,12 @@ public class PermissionCacheOptimizationConfig {
      * 配置Redis缓存管理器，针对权限系统进行优化
      */
     @Bean("permissionRedisCacheManager")
-    @Primary
     public CacheManager permissionRedisCacheManager(RedisConnectionFactory redisConnectionFactory) {
         // 基础缓存配置
         RedisCacheConfiguration defaultConfig = RedisCacheConfiguration.defaultCacheConfig()
                 .entryTtl(Duration.ofMinutes(30)) // 默认缓存30分钟
                 .serializeKeysWith(RedisSerializationContext.SerializationPair.fromSerializer(new StringRedisSerializer()))
-                .serializeValuesWith(RedisSerializationContext.SerializationPair.fromSerializer(new GenericJackson2JsonRedisSerializer()))
+                .serializeValuesWith(RedisSerializationContext.SerializationPair.fromSerializer(RedisSerializer.json()))
                 .disableCachingNullValues() // 不缓存null值
                 .computePrefixWith(cacheName -> "soj:permission:" + cacheName + ":");
 

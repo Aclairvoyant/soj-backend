@@ -34,6 +34,10 @@ public class ContestVirtualParticipation implements Serializable {
      * 虚拟参赛开始时间
      */
     private Date startTime;
+
+    private Integer duration;
+
+    private Date endTime;
     
     
     

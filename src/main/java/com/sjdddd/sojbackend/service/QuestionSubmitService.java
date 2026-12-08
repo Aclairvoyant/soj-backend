@@ -9,14 +9,14 @@ import com.sjdddd.sojbackend.model.dto.questionsubmit.QuestionSubmitAddRequest;
 import com.sjdddd.sojbackend.model.dto.questionsubmit.QuestionSubmitQueryRequest;
 import com.sjdddd.sojbackend.model.entity.Question;
 import com.sjdddd.sojbackend.model.entity.QuestionSubmit;
-import com.baomidou.mybatisplus.extension.service.IService;
+import com.baomidou.mybatisplus.spring.service.IService;
 import com.sjdddd.sojbackend.model.entity.User;
 import com.sjdddd.sojbackend.model.vo.PersonalDataVO;
 import com.sjdddd.sojbackend.model.vo.QuestionRunResultVO;
 import com.sjdddd.sojbackend.model.vo.QuestionSubmitVO;
 import com.sjdddd.sojbackend.model.vo.QuestionVO;
 
-import javax.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequest;
 
 /**
 * @author K

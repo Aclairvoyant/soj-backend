@@ -1,7 +1,6 @@
 package com.sjdddd.sojbackend.controller;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.sjdddd.sojbackend.annotation.AuthCheck;
 import com.sjdddd.sojbackend.annotation.PermissionCheck;
 import com.sjdddd.sojbackend.common.BaseResponse;
 import com.sjdddd.sojbackend.common.DeleteRequest;
@@ -21,14 +20,16 @@ import com.sjdddd.sojbackend.service.PermissionLogService;
 import com.sjdddd.sojbackend.service.RoleService;
 import com.sjdddd.sojbackend.model.entity.PermissionRole;
 import com.sjdddd.sojbackend.utils.NetUtils;
+import com.sjdddd.sojbackend.utils.AccountCredentials;
+import org.springframework.dao.DuplicateKeyException;
 import java.util.List;
 import java.util.Map;
 import java.util.HashMap;
-import javax.annotation.Resource;
-import javax.servlet.http.HttpServletRequest;
+import jakarta.annotation.Resource;
+import jakarta.servlet.http.HttpServletRequest;
 
-import io.swagger.annotations.Api;
-import io.swagger.annotations.ApiOperation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import io.swagger.v3.oas.annotations.Operation;
 import lombok.extern.slf4j.Slf4j;
 
 import org.apache.commons.lang3.StringUtils;
@@ -45,7 +46,7 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @RequestMapping("/user")
-@Api(tags = "用户接口")
+@Tag(name = "用户接口")
 @Slf4j
 public class UserController {
 
@@ -71,13 +72,13 @@ public class UserController {
      * @return
      */
     @PostMapping  ("/loginByMail")
-    @ApiOperation("邮箱登录")
+    @Operation(summary = "邮箱登录")
     public BaseResponse<LoginUserVO> loginByMail(@RequestBody UserLoginByMailRequest mailRequest , HttpServletRequest request) {
         return userService.loginByMail(mailRequest,request);
     }
 
     @PostMapping("/forgetPassword")
-    @ApiOperation("忘记密码")
+    @Operation(summary = "忘记密码")
     public BaseResponse<String> forgetPassword(@RequestBody UserForgetPasswordRequest userForgetPasswordRequest) {
         return userService.forgetPassword(userForgetPasswordRequest);
     }
@@ -88,9 +89,9 @@ public class UserController {
      * @return
      */
     @GetMapping ("/sendMailCode")
-    @ApiOperation("发送邮箱验证码")
-    public BaseResponse<String> sendMailCode(@RequestParam String mail) {
-        return userService.sendMailCode(mail);
+    @Operation(summary = "发送邮箱验证码")
+    public BaseResponse<String> sendMailCode(@RequestParam String mail, @RequestParam(defaultValue = "login") String purpose) {
+        return userService.sendMailCode(mail, purpose);
     }
 
 
@@ -101,7 +102,7 @@ public class UserController {
      * @return
      */
     @PostMapping("/register")
-    @ApiOperation("用户注册")
+    @Operation(summary = "用户注册")
     public BaseResponse<Long> userRegister(@RequestBody UserRegisterRequest userRegisterRequest,
                                          HttpServletRequest request) {
         if (userRegisterRequest == null) {
@@ -113,7 +114,7 @@ public class UserController {
         String email = userRegisterRequest.getEmail();
         String emailCode = userRegisterRequest.getEmailCode();
         if (StringUtils.isAnyBlank(userAccount, userPassword, checkPassword)) {
-            return null;
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "参数为空");
         }
 
         String clientIp = NetUtils.getIpAddress(request);
@@ -180,7 +181,7 @@ public class UserController {
      * @return
      */
     @PostMapping("/login")
-    @ApiOperation("用户登录")
+    @Operation(summary = "用户登录")
     public BaseResponse<LoginUserVO> userLogin(@RequestBody UserLoginRequest userLoginRequest, HttpServletRequest request) {
         if (userLoginRequest == null) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
@@ -201,7 +202,7 @@ public class UserController {
      * @return
      */
     @PostMapping("/logout")
-    @ApiOperation("用户注销")
+    @Operation(summary = "用户注销")
     public BaseResponse<Boolean> userLogout(HttpServletRequest request) {
         if (request == null) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
@@ -217,7 +218,7 @@ public class UserController {
      * @return
      */
     @GetMapping("/get/login")
-    @ApiOperation("获取当前登录用户")
+    @Operation(summary = "获取当前登录用户")
     public BaseResponse<LoginUserVO> getLoginUser(HttpServletRequest request) {
         User user = userService.getLoginUser(request);
         return ResultUtils.success(userService.getLoginUserVO(user));
@@ -235,9 +236,8 @@ public class UserController {
      * @return
      */
     @PostMapping("/add")
-    @ApiOperation("创建用户 (仅管理员)")
-    @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
-    @PermissionCheck(permissions = "user_manage:create")
+    @Operation(summary = "创建用户 (仅管理员)")
+    @PermissionCheck(permissions = "user_manage:create", mustRole = UserConstant.ADMIN_ROLE)
     public BaseResponse<Long> addUser(@RequestBody UserAddRequest userAddRequest, HttpServletRequest request) {
         if (userAddRequest == null) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
@@ -248,20 +248,19 @@ public class UserController {
         String userAgent = request.getHeader("User-Agent");
 
         User user = new User();
-        BeanUtils.copyProperties(userAddRequest, user);
-
-        // 如果没有指定roleId，分配默认角色
-        if (user.getRoleId() == null) {
-            PermissionRole defaultRole = roleService.getRoleByCode("user");
-            if (defaultRole != null) {
-                user.setRoleId(defaultRole.getId());
-                user.setPermissionVersion(1);
-                log.info("管理员 {} 创建用户 {}，自动分配默认角色: user (ID: {})",
-                        loginUser.getUserAccount(), user.getUserAccount(), defaultRole.getId());
-            } else {
-                log.warn("未找到默认角色 'user'，用户 {} 将不分配角色", user.getUserAccount());
-            }
-        }
+        ThrowUtils.throwIf(StringUtils.isBlank(userAddRequest.getUserAccount()) ||
+                userAddRequest.getUserAccount().length() < 4 || userAddRequest.getUserAccount().length() > 256,
+                ErrorCode.PARAMS_ERROR, "账号长度应为 4 到 256 位");
+        ThrowUtils.throwIf(StringUtils.isNotBlank(userAddRequest.getUserRole()) && !"user".equals(userAddRequest.getUserRole()),
+                ErrorCode.PARAMS_ERROR, "创建后请使用角色变更接口分配角色");
+        BeanUtils.copyProperties(userAddRequest, user, "userPassword", "email", "userRole");
+        user.setEmail(AccountCredentials.email(userAddRequest.getEmail()));
+        user.setUserPassword(AccountCredentials.hash(userAddRequest.getUserPassword()));
+        PermissionRole role = roleService.getRoleByCode("user");
+        ThrowUtils.throwIf(role == null || !Integer.valueOf(1).equals(role.getStatus()), ErrorCode.OPERATION_ERROR, "默认角色不可用");
+        user.setRoleId(role.getId());
+        user.setUserRole(role.getRoleCode());
+        user.setPermissionVersion(1);
 
         try {
             boolean result = userService.save(user);
@@ -293,6 +292,8 @@ public class UserController {
                     loginUser.getUserAccount(), user.getId(), user.getUserAccount());
 
             return ResultUtils.success(user.getId());
+        } catch (DuplicateKeyException duplicate) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "账号或邮箱重复");
         } catch (Exception e) {
             // 记录失败的操作日志
             Map<String, Object> operationDetails = new HashMap<>();
@@ -328,9 +329,8 @@ public class UserController {
      * @return
      */
     @PostMapping("/delete")
-    @ApiOperation("删除用户 (仅管理员)")
-    @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
-    @PermissionCheck(permissions = "user_manage:delete")
+    @Operation(summary = "删除用户 (仅管理员)")
+    @PermissionCheck(permissions = "user_manage:delete", mustRole = UserConstant.ADMIN_ROLE)
     public BaseResponse<Boolean> deleteUser(@RequestBody DeleteRequest deleteRequest, HttpServletRequest request) {
         if (deleteRequest == null || deleteRequest.getId() <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
@@ -416,16 +416,16 @@ public class UserController {
      * @return
      */
     @PostMapping("/update")
-    @ApiOperation("更新用户 (仅管理员)")
-    @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
-    @PermissionCheck(permissions = "user_manage:edit")
+    @Operation(summary = "更新用户 (仅管理员)")
+    @PermissionCheck(permissions = "user_manage:edit", mustRole = UserConstant.ADMIN_ROLE)
     public BaseResponse<Boolean> updateUser(@RequestBody UserUpdateRequest userUpdateRequest,
             HttpServletRequest request) {
         if (userUpdateRequest == null || userUpdateRequest.getId() == null) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
         User user = new User();
-        BeanUtils.copyProperties(userUpdateRequest, user);
+        ThrowUtils.throwIf(userUpdateRequest.getUserRole() != null, ErrorCode.PARAMS_ERROR, "请使用角色变更接口分配角色");
+        BeanUtils.copyProperties(userUpdateRequest, user, "userRole");
         boolean result = userService.updateById(user);
         ThrowUtils.throwIf(!result, ErrorCode.OPERATION_ERROR);
         return ResultUtils.success(true);
@@ -439,15 +439,15 @@ public class UserController {
      * @return
      */
     @GetMapping("/get")
-    @ApiOperation("根据 id 获取用户(仅管理员)")
-    @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
-    @PermissionCheck(permissions = "user_manage:view")
+    @Operation(summary = "根据 id 获取用户(仅管理员)")
+    @PermissionCheck(permissions = "user_manage:view", mustRole = UserConstant.ADMIN_ROLE)
     public BaseResponse<User> getUserById(long id, HttpServletRequest request) {
         if (id <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
         User user = userService.getById(id);
         ThrowUtils.throwIf(user == null, ErrorCode.NOT_FOUND_ERROR);
+        user.setUserPassword(null);
         return ResultUtils.success(user);
     }
 
@@ -459,7 +459,7 @@ public class UserController {
      * @return
      */
     @GetMapping("/get/vo")
-    @ApiOperation("根据 id 获取用户(脱敏)")
+    @Operation(summary = "根据 id 获取用户(脱敏)")
     public BaseResponse<UserVO> getUserVOById(long id, HttpServletRequest request) {
         BaseResponse<User> response = getUserById(id, request);
         User user = response.getData();
@@ -474,15 +474,17 @@ public class UserController {
      * @return
      */
     @PostMapping("/list/page")
-    @ApiOperation("分页获取用户列表(仅管理员)")
-    @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
-    @PermissionCheck(permissions = "user_manage:view")
+    @Operation(summary = "分页获取用户列表(仅管理员)")
+    @PermissionCheck(permissions = "user_manage:view", mustRole = UserConstant.ADMIN_ROLE)
     public BaseResponse<Page<User>> listUserByPage(@RequestBody UserQueryRequest userQueryRequest,
             HttpServletRequest request) {
         long current = userQueryRequest.getCurrent();
         long size = userQueryRequest.getPageSize();
         Page<User> userPage = userService.page(new Page<>(current, size),
                 userService.getQueryWrapper(userQueryRequest));
+        if (userPage.getRecords() != null) {
+            userPage.getRecords().forEach(u -> u.setUserPassword(null));
+        }
         return ResultUtils.success(userPage);
     }
 
@@ -494,7 +496,7 @@ public class UserController {
      * @return
      */
     @PostMapping("/list/page/vo")
-    @ApiOperation("分页获取用户列表(脱敏)")
+    @Operation(summary = "分页获取用户列表(脱敏)")
     public BaseResponse<Page<UserVO>> listUserVOByPage(@RequestBody UserQueryRequest userQueryRequest,
             HttpServletRequest request) {
         if (userQueryRequest == null) {
@@ -522,7 +524,7 @@ public class UserController {
      * @return
      */
     @PostMapping("/update/my")
-    @ApiOperation("更新个人信息")
+    @Operation(summary = "更新个人信息")
     public BaseResponse<Boolean> updateMyUser(@RequestBody UserUpdateMyRequest userUpdateMyRequest,
             HttpServletRequest request) {
         if (userUpdateMyRequest == null) {
@@ -616,7 +618,7 @@ public class UserController {
      * 获取个人数据
      */
     @GetMapping("/getPersonalData")
-    @ApiOperation("获取个人数据")
+    @Operation(summary = "获取个人数据")
     public BaseResponse<PersonalDataVO> getPersonalData(HttpServletRequest request) {
         User loginUser = userService.getLoginUser(request);
         return ResultUtils.success(questionSolveService.getPersonalData(loginUser));

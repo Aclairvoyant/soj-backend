@@ -12,6 +12,13 @@ import java.util.List;
  */
 @Mapper
 public interface ContestRatingMapper extends BaseMapper<ContestRating> {
+    @org.apache.ibatis.annotations.Select("SELECT c.* FROM contest c WHERE c.status=2 AND (c.isDelete=0 OR EXISTS(SELECT 1 FROM contest_rating r WHERE r.contestId=c.id AND r.isDelete=0)) ORDER BY c.endTime,c.id FOR UPDATE")
+    List<com.sjdddd.sojbackend.model.entity.Contest> selectTimelineContests();
+    @org.apache.ibatis.annotations.Select("SELECT * FROM contest_rating ORDER BY createTime,id")
+    List<ContestRating> selectIncludingDeleted();
+    @org.apache.ibatis.annotations.Update("UPDATE contest_rating SET isDelete=0, oldRating=#{oldRating}, newRating=#{newRating}, ratingChange=#{ratingChange}, `rank`=#{rank}, performance=#{performance}, updateTime=NOW() WHERE id=#{id}")
+    int restore(ContestRating rating);
+
     
     /**
      * 根据比赛ID获取积分列表

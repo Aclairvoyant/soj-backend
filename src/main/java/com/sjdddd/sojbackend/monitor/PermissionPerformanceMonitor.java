@@ -1,13 +1,14 @@
 package com.sjdddd.sojbackend.monitor;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.sjdddd.sojbackend.manager.PermissionCacheManager;
+import com.sjdddd.sojbackend.utils.RedisKeyScanner;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-import javax.annotation.Resource;
+import jakarta.annotation.Resource;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
@@ -30,6 +31,9 @@ public class PermissionPerformanceMonitor {
 
     @Resource
     private RedisTemplate<String, Object> redisTemplate;
+
+    @Resource
+    private RedisKeyScanner redisKeyScanner;
 
     @Resource
     private ObjectMapper objectMapper;
@@ -231,7 +235,7 @@ public class PermissionPerformanceMonitor {
      */
     private long getCacheSize(String pattern) {
         try {
-            Set<String> keys = redisTemplate.keys(pattern);
+            Set<String> keys = redisKeyScanner.scanKeys(pattern);
             return keys != null ? keys.size() : 0;
         } catch (Exception e) {
             log.debug("获取缓存大小失败, pattern: {}", pattern, e);
@@ -276,7 +280,7 @@ public class PermissionPerformanceMonitor {
     private void cleanupOldMetrics() {
         try {
             String pattern = MONITOR_KEY_PREFIX + "metrics:*";
-            Set<String> keys = redisTemplate.keys(pattern);
+            Set<String> keys = redisKeyScanner.scanKeys(pattern);
             
             if (keys != null && keys.size() > 1000) { // 如果指标数据太多，清理最老的
                 long currentTime = System.currentTimeMillis();
@@ -313,7 +317,7 @@ public class PermissionPerformanceMonitor {
     public Map<String, Object> getRecentPerformanceReport() {
         try {
             String pattern = MONITOR_KEY_PREFIX + "metrics:*";
-            Set<String> keys = redisTemplate.keys(pattern);
+            Set<String> keys = redisKeyScanner.scanKeys(pattern);
             
             if (keys == null || keys.isEmpty()) {
                 return createEmptyReport();
@@ -377,7 +381,7 @@ public class PermissionPerformanceMonitor {
             
             // 获取昨天的所有指标数据
             String pattern = MONITOR_KEY_PREFIX + "metrics:*";
-            Set<String> keys = redisTemplate.keys(pattern);
+            Set<String> keys = redisKeyScanner.scanKeys(pattern);
             
             if (keys != null && !keys.isEmpty()) {
                 // 统计昨天的性能数据

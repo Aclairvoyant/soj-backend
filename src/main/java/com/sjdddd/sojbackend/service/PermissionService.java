@@ -1,7 +1,7 @@
 package com.sjdddd.sojbackend.service;
 
 import com.sjdddd.sojbackend.model.dto.permission.UserPermissionDTO;
-import com.sjdddd.sojbackend.model.dto.permission.BatchPermissionUpdateDTO;
+import com.sjdddd.sojbackend.model.vo.permission.BatchRoleResult;
 import com.sjdddd.sojbackend.model.vo.permission.UserPermissionVO;
 
 import java.util.Date;
@@ -82,14 +82,6 @@ public interface PermissionService {
      */
     boolean changeUserRole(Long userId, String roleCode, Long operatorId, String reason);
 
-    /**
-     * 批量修改用户权限
-     *
-     * @param batchUpdateDTO 批量更新数据传输对象
-     * @param operatorId 操作人ID
-     * @return 批量操作任务ID
-     */
-    String batchUpdateUserPermissions(BatchPermissionUpdateDTO batchUpdateDTO, Long operatorId);
 
     /**
      * 为用户授予特定资源权限
@@ -187,7 +179,7 @@ public interface PermissionService {
      * @param reason 操作原因
      * @return 批量操作任务ID
      */
-    String batchUpdateUserRoles(List<Long> userIds, String targetRoleCode, Long operatorId, String reason);
+    BatchRoleResult batchUpdateUserRoles(List<Long> userIds, String targetRoleCode, Long operatorId, String reason);
 
     /**
      * 获取权限模块列表

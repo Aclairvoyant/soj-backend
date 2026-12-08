@@ -12,13 +12,13 @@ import com.sjdddd.sojbackend.model.entity.ContestSubmission;
 import com.sjdddd.sojbackend.model.entity.User;
 import com.sjdddd.sojbackend.service.ContestSubmissionService;
 import com.sjdddd.sojbackend.service.UserService;
-import io.swagger.annotations.Api;
-import io.swagger.annotations.ApiOperation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import io.swagger.v3.oas.annotations.Operation;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.*;
 
-import javax.annotation.Resource;
-import javax.servlet.http.HttpServletRequest;
+import jakarta.annotation.Resource;
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 
 /**
@@ -26,16 +26,19 @@ import java.util.List;
  */
 @RestController
 @RequestMapping("/contest/submit")
-@Api(tags = "比赛提交接口")
+@Tag(name = "比赛提交接口")
 @Slf4j
 @CrossOrigin
 public class ContestSubmitController {
+    @Resource private com.sjdddd.sojbackend.service.ContestAccessService accessService;
 
     @Resource
     private ContestSubmissionService contestSubmissionService;
 
     @Resource
     private UserService userService;
+
+    @Resource private com.sjdddd.sojbackend.service.ContestRevealService revealService;
 
     @Resource
     private RedisLimiterManager redisLimiterManager;
@@ -44,11 +47,11 @@ public class ContestSubmitController {
      * 提交比赛题目
      */
     @PostMapping("/do")
-    @ApiOperation("提交比赛题目")
+    @Operation(summary = "提交比赛题目")
     public BaseResponse<Long> submitContestQuestion(@RequestBody QuestionSubmitAddRequest submitRequest,
                                                    @RequestParam Long contestId,
                                                    HttpServletRequest request) {
-        if (submitRequest == null || submitRequest.getQuestionId() <= 0 || contestId <= 0) {
+        if (submitRequest == null || submitRequest.getQuestionId() == null || submitRequest.getQuestionId() <= 0 || contestId <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
 
@@ -76,9 +79,10 @@ public class ContestSubmitController {
      * 获取用户在比赛中的提交记录
      */
     @GetMapping("/user/{contestId}")
-    @ApiOperation("获取用户在比赛中的提交记录")
+    @Operation(summary = "获取用户在比赛中的提交记录")
     public BaseResponse<List<ContestSubmission>> getUserSubmissions(@PathVariable Long contestId,
                                                                    HttpServletRequest request) {
+        accessService.requireRead(contestId, request);
         if (contestId <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
@@ -93,12 +97,13 @@ public class ContestSubmitController {
      * 获取当前登录用户在比赛中的提交记录（分页）
      */
     @GetMapping("/my/{contestId}")
-    @ApiOperation("获取当前登录用户在比赛中的提交记录（分页）")
+    @Operation(summary = "获取当前登录用户在比赛中的提交记录（分页）")
     public BaseResponse<Page<ContestSubmission>> getMySubmissions(@PathVariable Long contestId,
                                                                  @RequestParam(value = "current", defaultValue = "1") Long current,
                                                                  @RequestParam(value = "size", defaultValue = "10") Long size,
                                                                  @RequestParam(value = "questionId", required = false) Long questionId,
                                                                  HttpServletRequest request) {
+        accessService.requireRead(contestId, request);
         if (contestId <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
@@ -120,9 +125,10 @@ public class ContestSubmitController {
      * 获取比赛提交记录（管理员）
      */
     @GetMapping("/contest/{contestId}")
-    @ApiOperation("获取比赛所有提交记录")
+    @Operation(summary = "获取比赛所有提交记录")
     public BaseResponse<List<ContestSubmission>> getContestSubmissions(@PathVariable Long contestId,
                                                                       HttpServletRequest request) {
+        accessService.requireRead(contestId, request);
         if (contestId <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
@@ -141,14 +147,16 @@ public class ContestSubmitController {
      * 分页获取比赛所有提交记录（带权限控制）
      */
     @GetMapping("/all/{contestId}")
-    @ApiOperation("分页获取比赛所有提交记录")
+    @Operation(summary = "分页获取比赛所有提交记录")
     public BaseResponse<Page<ContestSubmission>> getAllContestSubmissions(@PathVariable Long contestId,
                                                                          @RequestParam(value = "current", defaultValue = "1") Long current,
                                                                          @RequestParam(value = "size", defaultValue = "20") Long size,
                                                                          @RequestParam(value = "questionId", required = false) Long questionId,
                                                                          @RequestParam(value = "status", required = false) Integer status,
                                                                          @RequestParam(value = "language", required = false) String language,
+                                                                         @RequestParam(value = "username", required = false) String username,
                                                                          HttpServletRequest request) {
+        accessService.requireRead(contestId, request);
         if (contestId <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
@@ -160,8 +168,24 @@ public class ContestSubmitController {
         User loginUser = userService.getLoginUser(request);
         boolean isAdmin = userService.isAdmin(loginUser);
 
-        Page<ContestSubmission> submissionPage = contestSubmissionService.getAllContestSubmissionsPage(
-                contestId, questionId, status, language, current, size);
+        var query = new com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<ContestSubmission>()
+            .eq("contestId", contestId).eq(questionId != null, "questionId", questionId)
+            .eq(status != null, "status", status).eq(language != null && !language.isBlank(), "language", language);
+        if (username != null && !username.isBlank()) {
+            var ids = userService.list(new com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<User>().like("userName",username))
+                .stream().map(User::getId).toList();
+            if(ids.isEmpty()) query.eq("userId",-1); else query.in("userId",ids);
+        }
+        var contest = accessService.requireRead(contestId, request);
+        if (revealService.frozen(contest)) {
+            var revealed = revealService.revealed(contest);
+            query.and(q -> {
+                q.eq("isVirtual",1).or().lt("submitTime", com.sjdddd.sojbackend.contest.ContestStandings.freezeTime(contest))
+                    .or().eq("userId",loginUser.getId());
+                if(!revealed.isEmpty())q.or().in("userId",revealed);
+            });
+        }
+        Page<ContestSubmission> submissionPage = contestSubmissionService.page(new Page<>(current,size), query.orderByDesc("submitTime"));
 
         // 对于非管理员用户，需要隐藏其他用户的代码
         if (!isAdmin) {
@@ -180,10 +204,11 @@ public class ContestSubmitController {
      * 获取题目提交记录
      */
     @GetMapping("/question/{contestId}/{questionId}")
-    @ApiOperation("获取题目提交记录")
+    @Operation(summary = "获取题目提交记录")
     public BaseResponse<List<ContestSubmission>> getQuestionSubmissions(@PathVariable Long contestId,
                                                                        @PathVariable Long questionId,
                                                                        HttpServletRequest request) {
+        accessService.requireRead(contestId, request);
         if (contestId <= 0 || questionId <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
@@ -202,7 +227,7 @@ public class ContestSubmitController {
      * 获取提交详情
      */
     @GetMapping("/detail/{submissionId}")
-    @ApiOperation("获取提交详情")
+    @Operation(summary = "获取提交详情")
     public BaseResponse<ContestSubmission> getSubmissionDetail(@PathVariable Long submissionId,
                                                               HttpServletRequest request) {
         if (submissionId <= 0) {
@@ -211,6 +236,7 @@ public class ContestSubmitController {
 
         ContestSubmission submission = contestSubmissionService.getById(submissionId);
         ThrowUtils.throwIf(submission == null, ErrorCode.NOT_FOUND_ERROR);
+        accessService.requireRead(submission.getContestId(), request);
 
         // 检查权限：只有提交者本人、管理员或比赛创建者可以查看
         User loginUser = userService.getLoginUser(request);
@@ -225,10 +251,11 @@ public class ContestSubmitController {
      * 获取用户最佳提交
      */
     @GetMapping("/best/{contestId}/{questionId}")
-    @ApiOperation("获取用户最佳提交")
+    @Operation(summary = "获取用户最佳提交")
     public BaseResponse<ContestSubmission> getUserBestSubmission(@PathVariable Long contestId,
                                                                @PathVariable Long questionId,
                                                                HttpServletRequest request) {
+        accessService.requireRead(contestId, request);
         if (contestId <= 0 || questionId <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
@@ -244,8 +271,9 @@ public class ContestSubmitController {
      * 获取比赛提交统计
      */
     @GetMapping("/stats/{contestId}")
-    @ApiOperation("获取比赛提交统计")
-    public BaseResponse<Integer> getSubmissionStats(@PathVariable Long contestId) {
+    @Operation(summary = "获取比赛提交统计")
+    public BaseResponse<Integer> getSubmissionStats(@PathVariable Long contestId, HttpServletRequest request) {
+        accessService.requireRead(contestId, request);
         if (contestId <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
@@ -258,9 +286,10 @@ public class ContestSubmitController {
      * 获取用户提交统计
      */
     @GetMapping("/user-stats/{contestId}")
-    @ApiOperation("获取用户提交统计")
+    @Operation(summary = "获取用户提交统计")
     public BaseResponse<Integer> getUserSubmissionStats(@PathVariable Long contestId,
                                                        HttpServletRequest request) {
+        accessService.requireRead(contestId, request);
         if (contestId <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }

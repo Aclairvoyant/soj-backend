@@ -18,6 +18,7 @@ import java.util.List;
 
 @Data
 public class JudgeContext {
+    private Integer contestFullScore;
 
     private JudgeInfo judgeInfo;
 

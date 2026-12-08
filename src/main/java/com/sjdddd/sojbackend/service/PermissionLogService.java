@@ -1,7 +1,7 @@
 package com.sjdddd.sojbackend.service;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
-import com.baomidou.mybatisplus.extension.service.IService;
+import com.baomidou.mybatisplus.spring.service.IService;
 import com.sjdddd.sojbackend.model.entity.PermissionOperationLog;
 import com.sjdddd.sojbackend.model.dto.permission.PermissionOperationLogQueryRequest;
 import com.sjdddd.sojbackend.model.vo.permission.PermissionOperationLogVO;
@@ -152,10 +152,9 @@ public interface PermissionLogService extends IService<PermissionOperationLog> {
      * 导出操作日志
      * 
      * @param queryRequest 查询请求
-     * @param format 导出格式（excel/csv）
-     * @return 导出文件路径
+     * @return CSV 文件内容（UTF-8）
      */
-    String exportOperationLogs(PermissionOperationLogQueryRequest queryRequest, String format);
+    byte[] exportOperationLogs(PermissionOperationLogQueryRequest queryRequest);
 
     /**
      * 清理过期日志

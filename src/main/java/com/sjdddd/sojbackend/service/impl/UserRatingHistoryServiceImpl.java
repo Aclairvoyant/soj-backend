@@ -1,7 +1,7 @@
 package com.sjdddd.sojbackend.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
-import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
 import com.sjdddd.sojbackend.mapper.UserRatingHistoryMapper;
 import com.sjdddd.sojbackend.model.entity.Contest;
 import com.sjdddd.sojbackend.model.entity.ContestRating;
@@ -16,7 +16,7 @@ import org.springframework.beans.BeanUtils;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 
-import javax.annotation.Resource;
+import jakarta.annotation.Resource;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;

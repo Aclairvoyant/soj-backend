@@ -2,7 +2,6 @@ package com.sjdddd.sojbackend.controller;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.google.gson.Gson;
 import com.sjdddd.sojbackend.annotation.AuthCheck;
 import com.sjdddd.sojbackend.annotation.PermissionCheck;
 import com.sjdddd.sojbackend.common.BaseResponse;
@@ -19,19 +18,21 @@ import com.sjdddd.sojbackend.model.dto.questionsubmit.QuestionSubmitQueryRequest
 import com.sjdddd.sojbackend.model.entity.*;
 import com.sjdddd.sojbackend.model.vo.*;
 import com.sjdddd.sojbackend.service.*;
-import io.swagger.annotations.Api;
-import io.swagger.annotations.ApiOperation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import io.swagger.v3.oas.annotations.Operation;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.BeanUtils;
 import org.springframework.cache.annotation.CacheEvict;
-import org.springframework.cache.annotation.CachePut;
+import org.springframework.transaction.annotation.Transactional;
+import com.sjdddd.sojbackend.mapper.ProblemSetQuestionMapper;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.web.bind.annotation.*;
+import tools.jackson.databind.ObjectMapper;
 
-import javax.annotation.Resource;
-import javax.servlet.http.HttpServletRequest;
+import jakarta.annotation.Resource;
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 
 /**
@@ -39,7 +40,7 @@ import java.util.List;
  */
 @RestController
 @RequestMapping("/question")
-@Api(tags = "题目接口")
+@Tag(name = "题目接口")
 @Slf4j
 @CrossOrigin
 public class QuestionController {
@@ -65,22 +66,30 @@ public class QuestionController {
     @Resource
     private RedisTemplate<String, Object> redisObjTemplate;
 
-    private final static Gson GSON = new Gson();
+    @Resource
+    private ObjectMapper objectMapper;
+
+    @Resource
+    private ProblemSetQuestionMapper problemSetQuestionMapper;
+
+    private Question practiceQuestion(Long id) {
+        Question question = questionService.getOne(PracticeQuestions.scope(new QueryWrapper<Question>()).eq("id", id));
+        ThrowUtils.throwIf(question == null, ErrorCode.NOT_FOUND_ERROR);
+        return question;
+    }
 
     // region 增删改查
 
-    @ApiOperation("获取题目答案")
+    @Operation(summary = "获取题目答案")
     @GetMapping("/getQuestionAnswer")
     public BaseResponse<String> getQuestionAnswer(Long questionId, HttpServletRequest request) {
         // 如果通过该题目后，才可获取题目答案
-        Question question = questionService.getById(questionId);
-        if (question == null) {
-            throw new BusinessException(ErrorCode.NOT_FOUND_ERROR);
-        }
-        // 查询该用户是否已经解决过该题目
-        long count = questionSolveService.count(new QueryWrapper<QuestionSolve>()
-                .eq("questionId", questionId)
-                .eq("userId", userService.getLoginUser(request).getId()));
+        Question question = practiceQuestion(questionId);
+        // 以已持久化的 AC 为准，不信任历史手工写入的解题标记。
+        long count = questionSubmitService.count(new QueryWrapper<QuestionSubmit>()
+                .eq("questionId", questionId).eq("status", 2)
+                .eq("userId", userService.getLoginUser(request).getId())
+                .apply("JSON_UNQUOTE(JSON_EXTRACT(IF(JSON_VALID(judgeInfo), judgeInfo, '{}'), '$.message')) = {0}", "Accepted"));
         if (count <= 0) {
             throw new BusinessException(ErrorCode.NO_AUTH_ERROR, "无法查看答案，请先尝试解决该题目");
         }
@@ -95,9 +104,8 @@ public class QuestionController {
      * @return
      */
     @PostMapping("/add")
-    @ApiOperation("新增题目")
-    @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
-    @PermissionCheck(permissions = "question_manage:create")
+    @Operation(summary = "新增题目")
+    @PermissionCheck(permissions = "question_manage:create", mustRole = UserConstant.ADMIN_ROLE)
     @CacheEvict(value = "questionPage", allEntries = true)
     public BaseResponse<Long> addQuestion(@RequestBody QuestionAddRequest questionAddRequest, HttpServletRequest request) {
         if (questionAddRequest == null) {
@@ -107,16 +115,16 @@ public class QuestionController {
         BeanUtils.copyProperties(questionAddRequest, question);
         List<String> tags = questionAddRequest.getTags();
         if (tags != null) {
-            question.setTags(GSON.toJson(tags));
+            question.setTags(objectMapper.writeValueAsString(tags));
         }
         List<JudgeCase> judgeCase = questionAddRequest.getJudgeCase();
         if (judgeCase != null) {
-            question.setJudgeCase(GSON.toJson(judgeCase));
+            question.setJudgeCase(objectMapper.writeValueAsString(judgeCase));
         }
 
         JudgeConfig judgeConfig = questionAddRequest.getJudgeConfig();
         if (judgeConfig != null) {
-            question.setJudgeConfig(GSON.toJson(judgeConfig));
+            question.setJudgeConfig(objectMapper.writeValueAsString(judgeConfig));
         }
 
         questionService.validQuestion(question, true);
@@ -127,8 +135,8 @@ public class QuestionController {
         boolean result = questionService.save(question);
         ThrowUtils.throwIf(!result, ErrorCode.OPERATION_ERROR);
         long newQuestionId = question.getId();
-        // 保存成功后，主动缓存进去
-        redisObjTemplate.opsForValue().set("question::" + newQuestionId, question);
+        // 保存成功后，主动缓存进去（附带 30 分钟 TTL 防止内存泄漏）
+        redisObjTemplate.opsForValue().set("question::" + newQuestionId, question, java.time.Duration.ofMinutes(30));
         return ResultUtils.success(newQuestionId);
     }
 
@@ -140,10 +148,10 @@ public class QuestionController {
      * @return
      */
     @PostMapping("/delete")
-    @ApiOperation("删除题目")
-    @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
-    @PermissionCheck(permissions = "question_manage:delete")
+    @Operation(summary = "删除题目")
+    @PermissionCheck(permissions = "question_manage:delete", mustRole = UserConstant.ADMIN_ROLE)
     @CacheEvict(value = {"question", "questionPage"}, allEntries = true)
+    @Transactional
     public BaseResponse<Boolean> deleteQuestion(@RequestBody DeleteRequest deleteRequest, HttpServletRequest request) {
         if (deleteRequest == null || deleteRequest.getId() <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
@@ -158,11 +166,14 @@ public class QuestionController {
             throw new BusinessException(ErrorCode.NO_AUTH_ERROR);
         }
         boolean b = questionService.removeById(id);
-        // 删除提交记录
-        boolean submitRemove = questionSubmitService.remove(new QueryWrapper<QuestionSubmit>().eq("questionId", id));
-        // 删除评论
-        boolean commentRemove = questionCommentService.remove(new QueryWrapper<QuestionComment>().eq("questionId", id));
-        return ResultUtils.success(b && submitRemove && commentRemove);
+        ThrowUtils.throwIf(!b, ErrorCode.OPERATION_ERROR);
+        // 清理关联提交记录与评论（当记录为 0 条时 remove 返回 false 属于正常情况，不应影响删除结果）
+        questionSubmitService.remove(new QueryWrapper<QuestionSubmit>().eq("questionId", id));
+        questionCommentService.remove(new QueryWrapper<QuestionComment>().eq("questionId", id));
+        questionSolveService.remove(new QueryWrapper<QuestionSolve>().eq("questionId", id));
+        problemSetQuestionMapper.delete(new QueryWrapper<ProblemSetQuestion>().eq("questionId", id));
+        redisObjTemplate.delete("question::" + id);
+        return ResultUtils.success(true);
     }
 
     /**
@@ -172,9 +183,9 @@ public class QuestionController {
      * @return
      */
     @PostMapping("/update")
-    @ApiOperation("更新题目")
-    @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
-    @PermissionCheck(permissions = "question_manage:edit")
+    @Operation(summary = "更新题目")
+    @PermissionCheck(permissions = "question_manage:edit", mustRole = UserConstant.ADMIN_ROLE)
+    @CacheEvict(value = {"question", "questionPage"}, allEntries = true)
     public BaseResponse<Boolean> updateQuestion(@RequestBody QuestionUpdateRequest questionUpdateRequest) {
         if (questionUpdateRequest == null || questionUpdateRequest.getId() <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
@@ -183,16 +194,16 @@ public class QuestionController {
         BeanUtils.copyProperties(questionUpdateRequest, question);
         List<String> tags = questionUpdateRequest.getTags();
         if (tags != null) {
-            question.setTags(GSON.toJson(tags));
+            question.setTags(objectMapper.writeValueAsString(tags));
         }
         List<JudgeCase> judgeCase = questionUpdateRequest.getJudgeCase();
         if (judgeCase != null) {
-            question.setJudgeCase(GSON.toJson(judgeCase));
+            question.setJudgeCase(objectMapper.writeValueAsString(judgeCase));
         }
 
         JudgeConfig judgeConfig = questionUpdateRequest.getJudgeConfig();
         if (judgeConfig != null) {
-            question.setJudgeConfig(GSON.toJson(judgeConfig));
+            question.setJudgeConfig(objectMapper.writeValueAsString(judgeConfig));
         }
         // 参数校验
         questionService.validQuestion(question, false);
@@ -202,8 +213,8 @@ public class QuestionController {
         ThrowUtils.throwIf(oldQuestion == null, ErrorCode.NOT_FOUND_ERROR);
         boolean result = questionService.updateById(question);
         if(result) {
-            // 更新成功后，主动缓存进去
-            redisObjTemplate.opsForValue().set("question::" + id, question);
+            // 更新成功后，主动缓存进去（附带 30 分钟 TTL）
+            redisObjTemplate.opsForValue().set("question::" + id, question, java.time.Duration.ofMinutes(30));
         } else {
             throw new BusinessException(ErrorCode.OPERATION_ERROR);
         }
@@ -217,22 +228,12 @@ public class QuestionController {
      * @return
      */
     @GetMapping("/get/vo")
-    @ApiOperation("根据id获取题目详情(脱敏)")
+    @Operation(summary = "根据id获取题目详情(脱敏)")
     public BaseResponse<QuestionVO> getQuestionVOById(long id, HttpServletRequest request) {
         if (id <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
-        Question question = questionService.getById(id);
-        if (question == null) {
-            throw new BusinessException(ErrorCode.NOT_FOUND_ERROR);
-        }
-
-        // 检查比赛题目权限：比赛题目不能通过普通接口直接访问
-        if (question.getContestOnly() != null && question.getContestOnly() == 1) {
-            throw new BusinessException(ErrorCode.NO_AUTH_ERROR, "比赛题目不能直接访问");
-        }
-
-        return ResultUtils.success(questionService.getQuestionVO(question, request));
+        return ResultUtils.success(questionService.getQuestionVO(practiceQuestion(id), request));
     }
 
     /**
@@ -242,7 +243,7 @@ public class QuestionController {
      * @return
      */
     @GetMapping("/get")
-    @ApiOperation("根据id获取题目详情")
+    @Operation(summary = "根据id获取题目详情")
     @PermissionCheck(permissions = "question_manage:view")
     public BaseResponse<Question> getQuestionById(long id, HttpServletRequest request) {
         if (id <= 0) {
@@ -268,63 +269,40 @@ public class QuestionController {
      * @return
      */
     @PostMapping("/list/page/vo")
-    @ApiOperation("分页获取题目列表")
+    @Operation(summary = "分页获取题目列表")
     public BaseResponse<Page<QuestionVO>> listQuestionVOByPage(@RequestBody QuestionQueryRequest questionQueryRequest,
                                                                HttpServletRequest request) {
         long current = questionQueryRequest.getCurrent();
         long size = questionQueryRequest.getPageSize();
         // 限制爬虫
         ThrowUtils.throwIf(size > 20, ErrorCode.PARAMS_ERROR);
-//        Page<Question> questionPage = questionService.page(new Page<>(current, size),
-//                questionService.getQueryWrapper(questionQueryRequest));
-//        return ResultUtils.success(questionService.getQuestionVOPage(questionPage, request));
-
-//        String cacheKey = "questionsPage:" + current + ":" + size;
-//        ValueOperations<String, Object> valueOperations = redisObjTemplate.opsForValue();
-//
-//        // 尝试从缓存获取数据
-//        Page<QuestionVO> cachedPage = (Page<QuestionVO>) valueOperations.get(cacheKey);
-//        if (cachedPage != null) {
-//            return ResultUtils.success(cachedPage);
-//        }
-//
-//        // 缓存未命中，查询数据库
-//        Page<Question> questionPage = questionService.page(
-//                new Page<>(current, size),
-//                questionService.getQueryWrapper(questionQueryRequest)
-//        );
-//        Page<QuestionVO> voPage = questionService.getQuestionVOPage(questionPage, request);
-//
-//        // 将结果存入Redis
-//        valueOperations.set(cacheKey, voPage);
-
-        //return ResultUtils.success(voPage);
-        // 直接调用带缓存的 Service 方法
-        Page<QuestionVO> voPage = questionService.getQuestionVOPage(
-                questionQueryRequest.getCurrent(),
-                questionQueryRequest.getPageSize(),
-                questionService.getQueryWrapper(questionQueryRequest),
-                request
-        );
+        // Public clients cannot change visibility or search hidden answers.
+        questionQueryRequest.setIsPublic(1);
+        questionQueryRequest.setContestOnly(0);
+        questionQueryRequest.setAnswer(null);
+        Page<QuestionVO> voPage = questionService.getQuestionVOPage(current, size,
+                PracticeQuestions.scope(questionService.getQueryWrapper(questionQueryRequest)), request);
         return ResultUtils.success(voPage);
     }
 
 
 
     /**
-     * 获取所有题目
+     * 获取所有题目（仅管理员）
      */
     @GetMapping("/getAll")
-    @ApiOperation("获取所有题目")
+    @Operation(summary = "获取所有题目")
+    @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
     public BaseResponse<List<Question>> getAll() {
         return ResultUtils.success(questionService.list());
     }
 
     /**
-     * 根据标题或者题目内容模糊查询
+     * 根据标题或者题目内容模糊查询（仅管理员）
      */
     @GetMapping("/getByTitleOrContent")
-    @ApiOperation("根据标题或者题目内容模糊查询")
+    @Operation(summary = "根据标题或者题目内容模糊查询")
+    @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
     public BaseResponse<List<Question>> getByTitleOrContent(String titleOrContent) {
         return ResultUtils.success(questionService.getByTitleOrContent(titleOrContent));
     }
@@ -337,7 +315,7 @@ public class QuestionController {
      * @return
      */
     @PostMapping("/my/list/page/vo")
-    @ApiOperation("获取当前用户题目列表")
+    @Operation(summary = "获取当前用户题目列表")
     public BaseResponse<Page<QuestionVO>> listMyQuestionVOByPage(@RequestBody QuestionQueryRequest questionQueryRequest,
                                                                  HttpServletRequest request) {
         if (questionQueryRequest == null) {
@@ -354,10 +332,9 @@ public class QuestionController {
         return ResultUtils.success(questionService.getQuestionVOPage(questionPage, request));
     }
 
-    @ApiOperation("分页获取题目列表（仅管理员）")
+    @Operation(summary = "分页获取题目列表（仅管理员）")
     @PostMapping("/list/page")
-    @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
-    @PermissionCheck(permissions = "question_manage:view")
+    @PermissionCheck(permissions = "question_manage:view", mustRole = UserConstant.ADMIN_ROLE)
     public BaseResponse<Page<Question>> listQuestionByPage(@RequestBody QuestionQueryRequest questionQueryRequest,
                                                            HttpServletRequest request) {
         long current = questionQueryRequest.getCurrent();
@@ -378,7 +355,7 @@ public class QuestionController {
      */
     @Deprecated
     @PostMapping("/edit")
-    @ApiOperation("编辑题目（用户）")
+    @Operation(summary = "编辑题目（用户）")
     public BaseResponse<Boolean> editQuestion(@RequestBody QuestionEditRequest questionEditRequest, HttpServletRequest request) {
         if (questionEditRequest == null || questionEditRequest.getId() <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
@@ -387,16 +364,16 @@ public class QuestionController {
         BeanUtils.copyProperties(questionEditRequest, question);
         List<String> tags = questionEditRequest.getTags();
         if (tags != null) {
-            question.setTags(GSON.toJson(tags));
+            question.setTags(objectMapper.writeValueAsString(tags));
         }
         List<JudgeCase> judgeCase = questionEditRequest.getJudgeCase();
         if (judgeCase != null) {
-            question.setJudgeCase(GSON.toJson(judgeCase));
+            question.setJudgeCase(objectMapper.writeValueAsString(judgeCase));
         }
 
         JudgeConfig judgeConfig = questionEditRequest.getJudgeConfig();
         if (judgeConfig != null) {
-            question.setJudgeConfig(GSON.toJson(judgeConfig));
+            question.setJudgeConfig(objectMapper.writeValueAsString(judgeConfig));
         }
 
         // 参数校验
@@ -422,20 +399,11 @@ public class QuestionController {
      * @return 提交记录id
      */
     @PostMapping("/question_submit/do")
-    @ApiOperation("提交题目")
+    @Operation(summary = "提交题目")
     public BaseResponse doQuestionSubmit(@RequestBody QuestionSubmitAddRequest questionSubmitAddRequest,
                                          HttpServletRequest request) {
         if (questionSubmitAddRequest == null || questionSubmitAddRequest.getQuestionId() <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
-        }
-
-        // 检查比赛题目权限：比赛题目不能通过普通接口提交
-        Question question = questionService.getById(questionSubmitAddRequest.getQuestionId());
-        if (question == null) {
-            throw new BusinessException(ErrorCode.NOT_FOUND_ERROR);
-        }
-        if (question.getContestOnly() != null && question.getContestOnly() == 1) {
-            throw new BusinessException(ErrorCode.NO_AUTH_ERROR, "比赛题目不能通过普通接口提交");
         }
 
         // 登录才能提交
@@ -457,7 +425,7 @@ public class QuestionController {
      * @return
      */
     @PostMapping("/question_submit/list/page")
-    @ApiOperation("分页获取题目提交列表")
+    @Operation(summary = "分页获取题目提交列表")
     public BaseResponse<Page<QuestionSubmitVO>> listQuestionSubmitByPage(@RequestBody QuestionSubmitQueryRequest questionSubmitQueryRequest,
                                                                          HttpServletRequest request) {
         long current = questionSubmitQueryRequest.getCurrent();
@@ -472,67 +440,19 @@ public class QuestionController {
     }
 
     /**
-     * 新增用户已经解决的题目
-     */
-    @PostMapping("/createQuestionSolve")
-    @ApiOperation("新增用户已经解决的题目")
-    public BaseResponse<Boolean> createQuestionSolve(@RequestBody QuestionSolve questionSolve) {
-        Long questionId = questionSolve.getQuestionId();
-        Long userId = questionSolve.getUserId();
-        long count = questionSolveService.count(new QueryWrapper<QuestionSolve>().eq("questionId", questionId).eq("userId", userId));
-        if (count > 0) {
-            throw new BusinessException(ErrorCode.OPERATION_ERROR, "已经解决过该题目");
-        }
-        return ResultUtils.success(questionSolveService.save(questionSolve));
-    }
-
-    /**
      * 获取用户已经解决的题目
      */
     @GetMapping("/getQuestionSolve")
-    @ApiOperation("获取用户已经解决的题目")
+    @Operation(summary = "获取用户已经解决的题目")
     public BaseResponse<List<QuestionSolve>> getQuestionSolve(HttpServletRequest request) {
         User loginUser = userService.getLoginUser(request);
         if (loginUser == null) {
             throw new BusinessException(ErrorCode.NOT_LOGIN_ERROR);
         }
-        List<QuestionSolve> questionSolves = questionSolveService.list(new QueryWrapper<QuestionSolve>().eq("userId", loginUser.getId()));
+        List<QuestionSolve> questionSolves = questionSolveService.list(new QueryWrapper<QuestionSolve>().eq("userId", loginUser.getId())
+                .inSql("questionId", PracticeQuestions.IDS));
         return ResultUtils.success(questionSolves);
     }
-
-    /**
-     * 获取用户个人数据
-     */
-    @GetMapping("/get/id")
-    @ApiOperation("获取用户个人数据")
-    public BaseResponse<Question> getQuestionById(long questionId) {
-        return ResultUtils.success(questionService.getById(questionId));
-    }
-
-    /**
-     * 获取用户题目提交数据
-     */
-    @GetMapping("/question_submit/get/id")
-    @ApiOperation("获取用户题目提交数据")
-    public BaseResponse<QuestionSubmit> getQuestionSubmitById(long questionSubmitId) {
-        return ResultUtils.success(questionSubmitService.getById(questionSubmitId));
-    }
-
-
-    /**
-     * 更新题目通过率
-     *
-     * @param questionId
-     * @return
-     */
-    @PostMapping("/question_submit/updateAccepted")
-    @ApiOperation("更新题目通过率")
-    public BaseResponse<Boolean> updateQuestionById(long questionId) {
-        Question byId = questionService.getById(questionId);
-        byId.setAcceptedNum(byId.getAcceptedNum() + 1);
-        return ResultUtils.success(questionService.updateById(byId));
-    }
-
 
     /**
      * 自测题目
@@ -542,7 +462,7 @@ public class QuestionController {
      * @return 提交记录id
      */
     @PostMapping("/question_submit/run")
-    @ApiOperation("运行题目自测")
+    @Operation(summary = "运行题目自测")
     public BaseResponse<QuestionRunResultVO> runQuestionSubmit(@RequestBody QuestionRunRequest questionRunRequest,
                                                                HttpServletRequest request) {
         if (questionRunRequest == null) {
@@ -559,8 +479,9 @@ public class QuestionController {
      * 获取题目评论
      */
     @GetMapping("/getQuestionComment")
-    @ApiOperation("获取题目评论")
+    @Operation(summary = "获取题目评论")
     public BaseResponse<List<QuestionCommentVO>> getQuestionComment(Long questionId) {
+        practiceQuestion(questionId);
         return ResultUtils.success(questionService.getQuestionComment(questionId));
     }
 
@@ -568,7 +489,7 @@ public class QuestionController {
      * 新增题目评论
      */
     @PostMapping("/addQuestionComment")
-    @ApiOperation("新增题目评论")
+    @Operation(summary = "新增题目评论")
     public BaseResponse<Long> addQuestionComment(@RequestBody QuestionCommentAddRequest questionCommentAddRequest, HttpServletRequest request) {
         if (questionCommentAddRequest == null) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
@@ -576,6 +497,7 @@ public class QuestionController {
         QuestionComment questionComment = new QuestionComment();
         BeanUtils.copyProperties(questionCommentAddRequest, questionComment);
 
+        practiceQuestion(questionComment.getQuestionId());
         questionCommentService.validComment(questionComment, true);
         User loginUser = userService.getLoginUser(request);
         questionComment.setUserId(loginUser.getId());

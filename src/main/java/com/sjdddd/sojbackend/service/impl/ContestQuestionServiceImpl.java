@@ -1,7 +1,7 @@
 package com.sjdddd.sojbackend.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
-import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
 import com.sjdddd.sojbackend.mapper.ContestQuestionMapper;
 import com.sjdddd.sojbackend.model.entity.ContestQuestion;
 import com.sjdddd.sojbackend.model.entity.Question;
@@ -11,7 +11,7 @@ import com.sjdddd.sojbackend.service.QuestionService;
 import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Service;
 
-import javax.annotation.Resource;
+import jakarta.annotation.Resource;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -41,12 +41,17 @@ public class ContestQuestionServiceImpl extends ServiceImpl<ContestQuestionMappe
         return contestQuestions.stream().map(contestQuestion -> {
             ContestQuestionVO contestQuestionVO = new ContestQuestionVO();
             BeanUtils.copyProperties(contestQuestion, contestQuestionVO);
+            contestQuestionVO.setTitleAlias(String.valueOf((char)('A' + contestQuestion.getSortOrder() - 1)));
 
             // 获取题目详细信息
             Question question = questionService.getById(contestQuestion.getQuestionId());
             if (question != null) {
                 contestQuestionVO.setTitle(question.getTitle());
                 contestQuestionVO.setContent(question.getContent());
+                contestQuestionVO.setJudgeConfig(question.getJudgeConfig());
+                contestQuestionVO.setJudgeCase(publicSamples(question.getJudgeCase()));
+                contestQuestionVO.setSubmitNum(question.getSubmitNum());
+                contestQuestionVO.setAcceptedNum(question.getAcceptedNum());
             }
 
             return contestQuestionVO;
@@ -93,7 +98,7 @@ public class ContestQuestionServiceImpl extends ServiceImpl<ContestQuestionMappe
     public ContestQuestion getByContestIdAndAlias(Long contestId, String alias) {
         QueryWrapper<ContestQuestion> queryWrapper = new QueryWrapper<>();
         queryWrapper.eq("contestId", contestId);
-        queryWrapper.eq("alias", alias);
+        queryWrapper.eq("sortOrder", alias == null || alias.length()!=1 ? -1 : Character.toUpperCase(alias.charAt(0)) - 'A' + 1);
         queryWrapper.eq("isDelete", 0);
         return this.getOne(queryWrapper);
     }
@@ -128,12 +133,17 @@ public class ContestQuestionServiceImpl extends ServiceImpl<ContestQuestionMappe
         return contestQuestions.stream().map(contestQuestion -> {
             ContestQuestionVO contestQuestionVO = new ContestQuestionVO();
             BeanUtils.copyProperties(contestQuestion, contestQuestionVO);
+            contestQuestionVO.setTitleAlias(String.valueOf((char)('A' + contestQuestion.getSortOrder() - 1)));
             
             // 获取题目详细信息
             Question question = questionService.getById(contestQuestion.getQuestionId());
             if (question != null) {
                 contestQuestionVO.setTitle(question.getTitle());
                 contestQuestionVO.setContent(question.getContent());
+                contestQuestionVO.setJudgeConfig(question.getJudgeConfig());
+                contestQuestionVO.setJudgeCase(publicSamples(question.getJudgeCase()));
+                contestQuestionVO.setSubmitNum(question.getSubmitNum());
+                contestQuestionVO.setAcceptedNum(question.getAcceptedNum());
             }
             
             return contestQuestionVO;
@@ -150,12 +160,17 @@ public class ContestQuestionServiceImpl extends ServiceImpl<ContestQuestionMappe
         return contestQuestions.stream().map(contestQuestion -> {
             ContestQuestionVO contestQuestionVO = new ContestQuestionVO();
             BeanUtils.copyProperties(contestQuestion, contestQuestionVO);
+            contestQuestionVO.setTitleAlias(String.valueOf((char)('A' + contestQuestion.getSortOrder() - 1)));
             
             // 获取题目详细信息
             Question question = questionService.getById(contestQuestion.getQuestionId());
             if (question != null) {
                 contestQuestionVO.setTitle(question.getTitle());
                 contestQuestionVO.setContent(question.getContent());
+                contestQuestionVO.setJudgeConfig(question.getJudgeConfig());
+                contestQuestionVO.setJudgeCase(publicSamples(question.getJudgeCase()));
+                contestQuestionVO.setSubmitNum(question.getSubmitNum());
+                contestQuestionVO.setAcceptedNum(question.getAcceptedNum());
                 contestQuestionVO.setTags(question.getTags());
                 contestQuestionVO.setJudgeConfig(question.getJudgeConfig());
                 
@@ -184,12 +199,17 @@ public class ContestQuestionServiceImpl extends ServiceImpl<ContestQuestionMappe
         
         ContestQuestionVO contestQuestionVO = new ContestQuestionVO();
         BeanUtils.copyProperties(contestQuestion, contestQuestionVO);
+        contestQuestionVO.setTitleAlias(String.valueOf((char)('A' + contestQuestion.getSortOrder() - 1)));
         
         // 获取题目详细信息
         Question question = questionService.getById(contestQuestion.getQuestionId());
         if (question != null) {
             contestQuestionVO.setTitle(question.getTitle());
             contestQuestionVO.setContent(question.getContent());
+                contestQuestionVO.setJudgeConfig(question.getJudgeConfig());
+                contestQuestionVO.setJudgeCase(publicSamples(question.getJudgeCase()));
+                contestQuestionVO.setSubmitNum(question.getSubmitNum());
+                contestQuestionVO.setAcceptedNum(question.getAcceptedNum());
             contestQuestionVO.setTags(question.getTags());
             contestQuestionVO.setJudgeConfig(question.getJudgeConfig());
             
@@ -206,5 +226,11 @@ public class ContestQuestionServiceImpl extends ServiceImpl<ContestQuestionMappe
     @Override
     public int getContestQuestionCount(Long contestId) {
         return getQuestionCount(contestId);
+    }
+    private String publicSamples(String json) {
+        if (json == null || json.isBlank()) return "[]";
+        return cn.hutool.json.JSONUtil.toJsonStr(cn.hutool.json.JSONUtil.toList(json,
+            com.sjdddd.sojbackend.model.dto.question.JudgeCase.class).stream()
+            .filter(c -> Boolean.TRUE.equals(c.getIsSample())).toList());
     }
 }

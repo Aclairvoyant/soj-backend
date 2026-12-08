@@ -1,7 +1,6 @@
 package com.sjdddd.sojbackend.controller;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.google.gson.Gson;
 import com.sjdddd.sojbackend.annotation.AuthCheck;
 import com.sjdddd.sojbackend.common.BaseResponse;
 import com.sjdddd.sojbackend.common.DeleteRequest;
@@ -19,14 +18,14 @@ import com.sjdddd.sojbackend.model.entity.User;
 import com.sjdddd.sojbackend.model.vo.AnnouncementVO;
 import com.sjdddd.sojbackend.service.AnnouncementService;
 import com.sjdddd.sojbackend.service.UserService;
-import io.swagger.annotations.Api;
-import io.swagger.annotations.ApiOperation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import io.swagger.v3.oas.annotations.Operation;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.BeanUtils;
 import org.springframework.web.bind.annotation.*;
 
-import javax.annotation.Resource;
-import javax.servlet.http.HttpServletRequest;
+import jakarta.annotation.Resource;
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 
 /**
@@ -34,7 +33,7 @@ import java.util.List;
  */
 @RestController
 @RequestMapping("/announcement")
-@Api(tags = "通知公告接口")
+@Tag(name = "通知公告接口")
 @Slf4j
 @CrossOrigin
 public class AnnouncementController {
@@ -44,8 +43,6 @@ public class AnnouncementController {
 
     @Resource
     private UserService userService;
-
-    private final static Gson GSON = new Gson();
 
     // region 增删改查
 
@@ -57,7 +54,7 @@ public class AnnouncementController {
      * @return
      */
     @PostMapping("/add")
-    @ApiOperation("新增公告 (仅管理员)")
+    @Operation(summary = "新增公告 (仅管理员)")
     @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
     public BaseResponse<Long> addAnnouncement(@RequestBody AnnouncementAddRequest announcementAddRequest, HttpServletRequest request) {
         if (announcementAddRequest == null) {
@@ -82,7 +79,7 @@ public class AnnouncementController {
      * @return
      */
     @PostMapping("/delete")
-    @ApiOperation("删除公告 (仅管理员)")
+    @Operation(summary = "删除公告 (仅管理员)")
     @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
     public BaseResponse<Boolean> deleteAnnouncement(@RequestBody DeleteRequest deleteRequest, HttpServletRequest request) {
         if (deleteRequest == null || deleteRequest.getId() <= 0) {
@@ -108,7 +105,7 @@ public class AnnouncementController {
      * @return
      */
     @PostMapping("/update")
-    @ApiOperation("更新公告 (仅管理员)")
+    @Operation(summary = "更新公告 (仅管理员)")
     @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
     public BaseResponse<Boolean> updateAnnouncement(@RequestBody AnnouncementUpdateRequest announcementUpdateRequest) {
         if (announcementUpdateRequest == null || announcementUpdateRequest.getId() <= 0) {
@@ -134,13 +131,13 @@ public class AnnouncementController {
      * @return
      */
     @GetMapping("/get/vo")
-    @ApiOperation("根据id获取公告")
+    @Operation(summary = "根据id获取公告")
     public BaseResponse<AnnouncementVO> getAnnouncementVOById(long id, HttpServletRequest request) {
         if (id <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
         Announcement announcement = announcementService.getById(id);
-        if (announcement == null) {
+        if (announcement == null || !Integer.valueOf(0).equals(announcement.getStatus())) {
             throw new BusinessException(ErrorCode.NOT_FOUND_ERROR);
         }
         return ResultUtils.success(announcementService.getAnnouncementVO(announcement, request));
@@ -154,7 +151,7 @@ public class AnnouncementController {
      * @return
      */
     @PostMapping("/list/page/vo")
-    @ApiOperation("分页获取公告列表")
+    @Operation(summary = "分页获取公告列表")
     public BaseResponse<Page<AnnouncementVO>> listAnnouncementVOByPage(@RequestBody AnnouncementQueryRequest announcementQueryRequest,
             HttpServletRequest request) {
         long current = announcementQueryRequest.getCurrent();
@@ -169,8 +166,26 @@ public class AnnouncementController {
     /**
      * 获取所有可见的通知
      */
+    @GetMapping("/manage/get")
+    @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
+    public BaseResponse<AnnouncementVO> getManagedAnnouncement(@RequestParam long id, HttpServletRequest request) {
+        Announcement announcement = announcementService.getById(id);
+        ThrowUtils.throwIf(announcement == null, ErrorCode.NOT_FOUND_ERROR);
+        return ResultUtils.success(announcementService.getAnnouncementVO(announcement, request));
+    }
+
+    @PostMapping("/manage/page")
+    @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
+    public BaseResponse<Page<AnnouncementVO>> listManagedAnnouncements(@RequestBody AnnouncementQueryRequest query,
+            HttpServletRequest request) {
+        ThrowUtils.throwIf(query.getPageSize() < 1 || query.getPageSize() > 20, ErrorCode.PARAMS_ERROR);
+        Page<Announcement> page = announcementService.page(new Page<>(query.getCurrent(), query.getPageSize()),
+                announcementService.getManagementQuery(query));
+        return ResultUtils.success(announcementService.getAnnouncementVOPage(page, request));
+    }
+
     @GetMapping("/getAll")
-    @ApiOperation("获取所有可见的通知")
+    @Operation(summary = "获取所有可见的通知")
     public BaseResponse<List<Announcement>> getAllVisible() {
         List<Announcement> announcements = announcementService.getAllVisibleAnnouncements();
         return ResultUtils.success(announcements);
@@ -180,7 +195,7 @@ public class AnnouncementController {
      * 根据标题或者通知内容模糊查询
      */
     @GetMapping("/getByTitleOrContent")
-    @ApiOperation("根据标题或者通知内容模糊查询")
+    @Operation(summary = "根据标题或者通知内容模糊查询")
     public BaseResponse<List<Announcement>> getByTitleOrContent(String titleOrContent) {
         return ResultUtils.success(announcementService.getByTitleOrContent(titleOrContent));
     }

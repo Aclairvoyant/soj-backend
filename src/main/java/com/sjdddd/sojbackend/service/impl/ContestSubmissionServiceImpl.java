@@ -3,7 +3,7 @@ package com.sjdddd.sojbackend.service.impl;
 import cn.hutool.core.util.StrUtil;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
 import com.sjdddd.sojbackend.common.ErrorCode;
 import com.sjdddd.sojbackend.constant.MqConstant;
 import com.sjdddd.sojbackend.exception.ThrowUtils;
@@ -14,7 +14,7 @@ import com.sjdddd.sojbackend.service.ContestSubmissionService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
-import javax.annotation.Resource;
+import jakarta.annotation.Resource;
 
 import java.util.Date;
 import java.util.List;
@@ -30,10 +30,36 @@ public class ContestSubmissionServiceImpl extends ServiceImpl<ContestSubmissionM
     @Resource
     private CodeMqProducer codeMqProducer;
 
+    @Resource
+    private com.sjdddd.sojbackend.judge.JudgeTaskLifecycle taskLifecycle;
+
+    @Resource
+    private org.springframework.transaction.PlatformTransactionManager transactionManager;
+
+    @Resource private com.sjdddd.sojbackend.service.ContestAccessService accessService;
+    @Resource private com.sjdddd.sojbackend.service.ContestRegistrationService registrationService;
+    @Resource private com.sjdddd.sojbackend.service.ContestQuestionService questionService;
+    @Resource private com.sjdddd.sojbackend.service.ContestVirtualParticipationService virtualService;
+
     @Override
+    @org.springframework.transaction.annotation.Transactional
     public Long submitToContest(Long contestId, Long userId, Long questionId, String language, String code) {
         ThrowUtils.throwIf(contestId == null || userId == null || questionId == null, ErrorCode.PARAMS_ERROR);
 
+        var contest = accessService.requireContest(contestId);
+        ThrowUtils.throwIf(questionService.getByContestId(contestId).stream()
+                .noneMatch(q -> questionId.equals(q.getQuestionId())), ErrorCode.PARAMS_ERROR, "题目不属于该比赛");
+        ThrowUtils.throwIf(com.sjdddd.sojbackend.model.enums.QuestionSubmitLanguageEnum.getEnumByValue(language) == null,
+                ErrorCode.PARAMS_ERROR, "不支持的语言");
+        ThrowUtils.throwIf(StrUtil.isBlank(code) || code.length() > 100000, ErrorCode.PARAMS_ERROR, "代码为空或过长");
+        Date now = new Date();
+        var virtual = virtualService.getByContestAndUser(contestId, userId);
+        boolean isVirtual = virtual != null && virtualService.isVirtualParticipationValid(contestId, userId, now);
+        if (!isVirtual) {
+            ThrowUtils.throwIf(!registrationService.isRegistered(contestId, userId), ErrorCode.NO_AUTH_ERROR, "请先报名比赛");
+            ThrowUtils.throwIf(now.before(contest.getStartTime()) || !now.before(contest.getEndTime()),
+                    ErrorCode.OPERATION_ERROR, "比赛未开始或已结束");
+        }
         ContestSubmission submission = new ContestSubmission();
         submission.setContestId(contestId);
         submission.setUserId(userId);
@@ -43,7 +69,8 @@ public class ContestSubmissionServiceImpl extends ServiceImpl<ContestSubmissionM
         submission.setSubmitTime(new Date());
         submission.setStatus(0); // 待判题
         submission.setScore(0);
-        submission.setIsVirtual(0);
+        submission.setIsVirtual(isVirtual ? 1 : 0);
+        if (isVirtual) submission.setVirtualParticipationId(virtual.getId());
         submission.setCreateTime(new Date());
         submission.setUpdateTime(new Date());
         submission.setIsDelete(0);
@@ -51,12 +78,28 @@ public class ContestSubmissionServiceImpl extends ServiceImpl<ContestSubmissionM
         boolean saved = this.save(submission);
         ThrowUtils.throwIf(!saved, ErrorCode.OPERATION_ERROR, "提交失败");
 
-        // 发送到比赛判题队列
-        codeMqProducer.sendMessage(
-                MqConstant.CONTEST_CODE_EXCHANGE_NAME,
-                MqConstant.CONTEST_CODE_ROUTING_KEY,
-                String.valueOf(submission.getId())
-        );
+        org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+            new org.springframework.transaction.support.TransactionSynchronization() {
+                @Override public void afterCommit() {
+                    // afterCommit 仍绑定原事务资源；后续写入必须使用独立事务。
+                    var transaction = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+                    transaction.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+                    transaction.executeWithoutResult(status -> taskLifecycle.enqueue(submission.getId(), language, true));
+                    try {
+                        codeMqProducer.sendMessage(MqConstant.CONTEST_CODE_EXCHANGE_NAME,
+                            MqConstant.CONTEST_CODE_ROUTING_KEY, String.valueOf(submission.getId()));
+                    } catch (RuntimeException e) {
+                        transaction.executeWithoutResult(status -> {
+                            ThrowUtils.throwIf(!update(new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<ContestSubmission>()
+                                .eq("id", submission.getId()).eq("status", 0)
+                                .set("status", 3).set("judgeInfo", "{\"message\":\"System Error\"}")),
+                                ErrorCode.OPERATION_ERROR, "保存消息发布失败状态失败");
+                            taskLifecycle.failQueued(submission.getId(), "比赛判题消息发布失败");
+                        });
+                        log.error("比赛判题消息发布失败 submissionId={}", submission.getId(), e);
+                    }
+                }
+            });
 
         return submission.getId();
     }

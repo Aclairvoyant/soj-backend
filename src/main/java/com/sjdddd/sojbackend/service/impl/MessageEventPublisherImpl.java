@@ -8,7 +8,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 
-import javax.annotation.Resource;
+import jakarta.annotation.Resource;
 
 /**
  * 消息事件发布器实现
@@ -200,7 +200,8 @@ public class MessageEventPublisherImpl implements MessageEventPublisher {
 
             @Override
             public String generateUrl() {
-                return contestId != null ? "/contest/" + contestId + "/submit/" + submitId : "/submit/" + submitId;
+                return contestId != null ? "/contest/" + contestId + "/submissions?submissionId=" + submitId
+                        : "/question_submit?submissionId=" + submitId;
             }
         };
         

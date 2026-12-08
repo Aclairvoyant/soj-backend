@@ -29,6 +29,10 @@ public class QuestionSubmitQueryRequest extends PageRequest implements Serializa
      */
     private Long questionId;
 
+    private Long id;
+
+    private String questionTitle;
+
     /**
      * 用户 id
      */

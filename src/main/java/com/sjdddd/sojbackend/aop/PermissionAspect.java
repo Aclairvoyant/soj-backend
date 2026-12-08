@@ -20,8 +20,8 @@ import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
-import javax.annotation.Resource;
-import javax.servlet.http.HttpServletRequest;
+import jakarta.annotation.Resource;
+import jakarta.servlet.http.HttpServletRequest;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Parameter;
@@ -46,6 +46,15 @@ public class PermissionAspect {
 
     @Resource
     private UserService userService;
+
+    @Resource
+    private com.sjdddd.sojbackend.mapper.PostMapper postMapper;
+
+    @Resource
+    private com.sjdddd.sojbackend.mapper.QuestionMapper questionMapper;
+
+    @Resource
+    private com.sjdddd.sojbackend.mapper.ProblemSetMapper problemSetMapper;
 
     /**
      * 处理@PermissionCheck注解的权限检查
@@ -274,18 +283,28 @@ public class PermissionAspect {
     }
 
     /**
-     * 检查是否为资源所有者
+     * 检查是否为资源所有者（通过数据库真实归属校验，杜绝信任客户端传入 userId 导致 IDOR）
      */
     private boolean isResourceOwner(ProceedingJoinPoint joinPoint, ResourcePermission resourcePermission,
                                    Long userId, Long resourceId) {
-        // 如果指定了所有者ID参数，从参数中获取
-        if (StringUtils.isNotBlank(resourcePermission.ownerIdParam())) {
-            Long ownerId = extractResourceId(joinPoint, resourcePermission.ownerIdParam());
-            return userId.equals(ownerId);
+        if (userId == null || resourceId == null || StringUtils.isBlank(resourcePermission.resourceType())) {
+            return false;
         }
-
-        // TODO: 这里可以根据资源类型查询数据库获取所有者信息
-        // 目前简化处理，后续可以扩展
-        return false;
+        String type = resourcePermission.resourceType().trim().toLowerCase();
+        return switch (type) {
+            case "post" -> {
+                var post = postMapper.selectById(resourceId);
+                yield post != null && userId.equals(post.getUserId());
+            }
+            case "question" -> {
+                var question = questionMapper.selectById(resourceId);
+                yield question != null && userId.equals(question.getUserId());
+            }
+            case "problem_set", "problemset" -> {
+                var problemSet = problemSetMapper.selectById(resourceId);
+                yield problemSet != null && userId.equals(problemSet.getUserId());
+            }
+            default -> false;
+        };
     }
 }

@@ -1,5 +1,7 @@
 package com.sjdddd.sojbackend.controller;
 
+import com.sjdddd.sojbackend.model.vo.permission.BatchRoleResult;
+
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.sjdddd.sojbackend.annotation.AuthCheck;
 import com.sjdddd.sojbackend.common.BaseResponse;
@@ -12,15 +14,16 @@ import com.sjdddd.sojbackend.service.PermissionService;
 import com.sjdddd.sojbackend.service.PermissionLogService;
 import com.sjdddd.sojbackend.service.RoleService;
 import com.sjdddd.sojbackend.service.UserService;
-import io.swagger.annotations.Api;
-import io.swagger.annotations.ApiOperation;
-import io.swagger.annotations.ApiParam;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.web.bind.annotation.*;
 
-import javax.annotation.Resource;
-import javax.servlet.http.HttpServletRequest;
+import jakarta.annotation.Resource;
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -32,7 +35,7 @@ import java.util.Map;
  *
  * @author sjdddd
  */
-@Api(tags = "权限管理接口")
+@Tag(name = "权限管理接口")
 @RestController
 @RequestMapping("/permission")
 @Slf4j
@@ -50,7 +53,7 @@ public class PermissionManagementController {
     @Resource
     private PermissionLogService permissionLogService;
 
-    @ApiOperation(value = "权限缓存预热")
+    @Operation(summary = "权限缓存预热")
     @PostMapping("/cache/warmup")
     @AuthCheck(mustRole = "admin")
     public BaseResponse<String> warmUpCache() {
@@ -63,7 +66,7 @@ public class PermissionManagementController {
         }
     }
 
-    @ApiOperation(value = "获取权限缓存统计信息")
+    @Operation(summary = "获取权限缓存统计信息")
     @GetMapping("/cache/stats")
     @AuthCheck(mustRole = "admin")
     public BaseResponse<Map<String, Object>> getCacheStats() {
@@ -76,11 +79,11 @@ public class PermissionManagementController {
         }
     }
 
-    @ApiOperation(value = "获取用户权限信息")
+    @Operation(summary = "获取用户权限信息")
     @GetMapping("/user/{userId}")
     @AuthCheck(mustRole = "admin")
     public BaseResponse<UserPermissionVO> getUserPermissions(
-            @ApiParam(value = "用户ID", required = true) @PathVariable Long userId) {
+            @Parameter(description = "用户ID", required = true) @PathVariable Long userId) {
 
         if (userId == null || userId <= 0) {
             return ResultUtils.error(ErrorCode.PARAMS_ERROR, "用户ID不能为空且必须大于0");
@@ -98,11 +101,11 @@ public class PermissionManagementController {
         }
     }
 
-    @ApiOperation(value = "修改用户角色")
+    @Operation(summary = "修改用户角色")
     @PutMapping("/user/{userId}/role")
     @AuthCheck(mustRole = "admin")
     public BaseResponse<String> updateUserRole(
-            @ApiParam(value = "用户ID", required = true) @PathVariable Long userId,
+            @Parameter(description = "用户ID", required = true) @PathVariable Long userId,
             @RequestBody UserRoleUpdateRequest request,
             HttpServletRequest httpRequest) {
 
@@ -142,7 +145,7 @@ public class PermissionManagementController {
         }
     }
 
-    @ApiOperation(value = "获取用户权限列表")
+    @Operation(summary = "获取用户权限列表")
     @GetMapping("/user/list")
     @AuthCheck(mustRole = "admin")
     public BaseResponse<Map<String, Object>> getUserPermissionList(UserPermissionListRequest request) {
@@ -175,10 +178,10 @@ public class PermissionManagementController {
         }
     }
 
-    @ApiOperation(value = "批量修改用户角色")
+    @Operation(summary = "批量修改用户角色")
     @PostMapping("/user/batch-role")
     @AuthCheck(mustRole = "admin")
-    public BaseResponse<String> batchUpdateUserRoles(
+    public BaseResponse<BatchRoleResult> batchUpdateUserRoles(
             @RequestBody BatchRoleUpdateRequest request,
             HttpServletRequest httpRequest) {
 
@@ -205,17 +208,14 @@ public class PermissionManagementController {
             Long operatorId = loginUser.getId();
 
             // 调用服务层方法批量修改用户角色
-            String taskId = permissionService.batchUpdateUserRoles(
+            var result = permissionService.batchUpdateUserRoles(
                 request.getUserIds(),
                 request.getTargetRoleCode().trim(),
                 operatorId,
                 request.getReason()
             );
 
-            log.info("批量用户角色修改任务已创建, taskId: {}, userCount: {}, targetRole: {}, operator: {}",
-                taskId, request.getUserIds().size(), request.getTargetRoleCode(), operatorId);
-
-            return ResultUtils.success("批量角色修改任务已创建，任务ID: " + taskId);
+            return ResultUtils.success(result);
 
         } catch (Exception e) {
             log.error("批量修改用户角色失败, request: {}", request, e);
@@ -223,7 +223,7 @@ public class PermissionManagementController {
         }
     }
 
-    @ApiOperation(value = "检查用户权限")
+    @Operation(summary = "检查用户权限")
     @PostMapping("/check")
     @AuthCheck(mustRole = "admin")
     public BaseResponse<PermissionCheckResultVO> checkUserPermission(
@@ -328,7 +328,7 @@ public class PermissionManagementController {
 
     // ====================== 角色管理接口 (Section 8.2) ======================
 
-    @ApiOperation(value = "获取角色列表")
+    @Operation(summary = "获取角色列表")
     @GetMapping("/role/list")
     @AuthCheck(mustRole = "admin")
     public BaseResponse<List<RoleManagementVO>> getRoleList() {
@@ -341,7 +341,7 @@ public class PermissionManagementController {
         }
     }
 
-    @ApiOperation(value = "创建角色")
+    @Operation(summary = "创建角色")
     @PostMapping("/role")
     @AuthCheck(mustRole = "admin")
     public BaseResponse<Long> createRole(@RequestBody RoleAddRequest request, HttpServletRequest httpRequest) {
@@ -387,11 +387,11 @@ public class PermissionManagementController {
         }
     }
 
-    @ApiOperation(value = "修改角色")
+    @Operation(summary = "修改角色")
     @PutMapping("/role/{roleId}")
     @AuthCheck(mustRole = "admin")
     public BaseResponse<String> updateRole(
-            @ApiParam(value = "角色ID", required = true) @PathVariable Long roleId,
+            @Parameter(description = "角色ID", required = true) @PathVariable Long roleId,
             @RequestBody RoleUpdateRequest request,
             HttpServletRequest httpRequest) {
 
@@ -434,11 +434,11 @@ public class PermissionManagementController {
         }
     }
 
-    @ApiOperation(value = "删除角色")
+    @Operation(summary = "删除角色")
     @DeleteMapping("/role/{roleId}")
     @AuthCheck(mustRole = "admin")
     public BaseResponse<String> deleteRole(
-            @ApiParam(value = "角色ID", required = true) @PathVariable Long roleId,
+            @Parameter(description = "角色ID", required = true) @PathVariable Long roleId,
             HttpServletRequest httpRequest) {
 
         // 参数验证
@@ -469,7 +469,7 @@ public class PermissionManagementController {
 
     // ====================== 权限配置接口 (Section 8.3) ======================
 
-    @ApiOperation(value = "获取权限模块列表")
+    @Operation(summary = "获取权限模块列表")
     @GetMapping("/module/list")
     @AuthCheck(mustRole = "admin")
     public BaseResponse<List<PermissionModuleVO>> getModuleList() {
@@ -482,7 +482,7 @@ public class PermissionManagementController {
         }
     }
 
-    @ApiOperation(value = "获取权限操作列表")
+    @Operation(summary = "获取权限操作列表")
     @GetMapping("/action/list")
     @AuthCheck(mustRole = "admin")
     public BaseResponse<List<PermissionActionVO>> getActionList(@RequestParam(required = false) String moduleCode) {
@@ -495,11 +495,11 @@ public class PermissionManagementController {
         }
     }
 
-    @ApiOperation(value = "配置角色权限")
+    @Operation(summary = "配置角色权限")
     @PostMapping("/role/{roleId}/actions")
     @AuthCheck(mustRole = "admin")
     public BaseResponse<String> configureRolePermissions(
-            @ApiParam(value = "角色ID", required = true) @PathVariable Long roleId,
+            @Parameter(description = "角色ID", required = true) @PathVariable Long roleId,
             @RequestBody RolePermissionConfigRequest request,
             HttpServletRequest httpRequest) {
 
@@ -538,11 +538,11 @@ public class PermissionManagementController {
         }
     }
 
-    @ApiOperation(value = "获取指定角色的权限操作列表")
+    @Operation(summary = "获取指定角色的权限操作列表")
     @GetMapping("/role/{roleId}/actions")
     @AuthCheck(mustRole = "admin")
     public BaseResponse<List<PermissionActionVO>> getRoleActions(
-            @ApiParam(value = "角色ID", required = true) @PathVariable Long roleId) {
+            @Parameter(description = "角色ID", required = true) @PathVariable Long roleId) {
 
         // 参数验证
         if (roleId == null || roleId <= 0) {
@@ -564,7 +564,7 @@ public class PermissionManagementController {
 
     // ====================== 操作日志接口 (Section 8.4) ======================
 
-    @ApiOperation(value = "获取操作日志列表")
+    @Operation(summary = "获取操作日志列表")
     @GetMapping("/log/list")
     @AuthCheck(mustRole = "admin")
     public BaseResponse<Map<String, Object>> getOperationLogList(PermissionOperationLogQueryRequest request) {
@@ -606,42 +606,28 @@ public class PermissionManagementController {
         }
     }
 
-    @ApiOperation(value = "导出操作日志")
+    @Operation(summary = "导出操作日志")
     @GetMapping("/log/export")
     @AuthCheck(mustRole = "admin")
-    public BaseResponse<String> exportOperationLogs(
-            PermissionOperationLogQueryRequest request,
-            @RequestParam(defaultValue = "excel") String format) {
-
-        // 参数验证
-        if (request == null) {
-            request = new PermissionOperationLogQueryRequest();
+    public org.springframework.http.ResponseEntity<byte[]> exportOperationLogs(
+            PermissionOperationLogQueryRequest request, @RequestParam(defaultValue = "csv") String format) {
+        if (!"csv".equalsIgnoreCase(format)) {
+            return org.springframework.http.ResponseEntity.badRequest().build();
         }
-
-        if (!"excel".equalsIgnoreCase(format) && !"csv".equalsIgnoreCase(format)) {
-            return ResultUtils.error(ErrorCode.PARAMS_ERROR, "导出格式只支持excel或csv");
-        }
-
-        try {
-            // 导出操作日志
-            String result = permissionLogService.exportOperationLogs(request, format);
-
-            log.info("导出操作日志成功, format: {}, result: {}", format, result);
-            return ResultUtils.success(result);
-
-        } catch (Exception e) {
-            log.error("导出操作日志失败, request: {}, format: {}", request, format, e);
-            return ResultUtils.error(ErrorCode.SYSTEM_ERROR, "导出操作日志失败: " + e.getMessage());
-        }
+        return org.springframework.http.ResponseEntity.ok()
+                .header("Content-Disposition", "attachment; filename=\"operation-logs.csv\"")
+                .header("Cache-Control", "no-store")
+                .contentType(org.springframework.http.MediaType.parseMediaType("text/csv;charset=UTF-8"))
+                .body(permissionLogService.exportOperationLogs(request));
     }
 
     // ====================== 缓存管理接口 ======================
 
-    @ApiOperation(value = "清理指定类型权限缓存")
+    @Operation(summary = "清理指定类型权限缓存")
     @PostMapping("/cache/clear/{type}")
     @AuthCheck(mustRole = "admin")
     public BaseResponse<String> clearPermissionCache(
-            @ApiParam(value = "缓存类型", required = true, allowableValues = "user,role,resource,all") 
+            @Parameter(description = "缓存类型", required = true, schema = @Schema(allowableValues = {"user", "role", "resource", "all"})) 
             @PathVariable String type) {
         
         // 参数验证
@@ -671,11 +657,11 @@ public class PermissionManagementController {
         }
     }
 
-    @ApiOperation(value = "获取单个缓存详情")
+    @Operation(summary = "获取单个缓存详情")
     @GetMapping("/cache/detail")
     @AuthCheck(mustRole = "admin")
     public BaseResponse<Map<String, Object>> getCacheDetail(
-            @ApiParam(value = "缓存键", required = true) @RequestParam String cacheKey) {
+            @Parameter(description = "缓存键", required = true) @RequestParam String cacheKey) {
         
         // 参数验证
         if (StringUtils.isBlank(cacheKey)) {
@@ -692,11 +678,11 @@ public class PermissionManagementController {
         }
     }
 
-    @ApiOperation(value = "清理单个缓存")
+    @Operation(summary = "清理单个缓存")
     @DeleteMapping("/cache/single")
     @AuthCheck(mustRole = "admin")
     public BaseResponse<String> clearSingleCache(
-            @ApiParam(value = "缓存键", required = true) @RequestParam String cacheKey) {
+            @Parameter(description = "缓存键", required = true) @RequestParam String cacheKey) {
         
         // 参数验证
         if (StringUtils.isBlank(cacheKey)) {

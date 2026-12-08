@@ -18,6 +18,8 @@ public class ContestQueryRequest extends PageRequest implements Serializable {
      * 比赛ID
      */
     private Long id;
+
+    private Boolean onlyRegistered;
     
     /**
      * 比赛标题

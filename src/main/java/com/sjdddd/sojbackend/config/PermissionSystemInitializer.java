@@ -16,7 +16,7 @@ import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-import javax.annotation.Resource;
+import jakarta.annotation.Resource;
 import java.util.List;
 import java.util.Map;
 
@@ -46,12 +46,20 @@ public class PermissionSystemInitializer implements ApplicationRunner {
     @Resource
     private PermissionActionMapper permissionActionMapper;
 
+    @Resource
+    private javax.sql.DataSource permissionDataSource;
+
     @Override
     @Transactional
     public void run(ApplicationArguments args) throws Exception {
         try {
             log.info("========== 权限系统启动初始化开始 ==========");
             
+            org.springframework.jdbc.datasource.init.ResourceDatabasePopulator populator =
+                    new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(
+                            new org.springframework.core.io.ClassPathResource("db/migration/distributed_permissions.sql"));
+            populator.execute(permissionDataSource);
+
             // 1. 检查权限数据完整性
             checkPermissionDataIntegrity();
             

@@ -1,7 +1,7 @@
 package com.sjdddd.sojbackend.service;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.baomidou.mybatisplus.extension.service.IService;
+import com.baomidou.mybatisplus.spring.service.IService;
 import com.sjdddd.sojbackend.model.entity.UnifiedMessage;
 import com.sjdddd.sojbackend.model.enums.MessageCategory;
 import com.sjdddd.sojbackend.model.enums.MessageType;
@@ -67,6 +67,8 @@ public interface UnifiedMessageService extends IService<UnifiedMessage> {
      * 标记消息为已读
      */
     boolean markAsRead(Long messageId, Long userId);
+
+    boolean markAsUnread(Long messageId, Long userId);
     
     /**
      * 批量标记消息为已读

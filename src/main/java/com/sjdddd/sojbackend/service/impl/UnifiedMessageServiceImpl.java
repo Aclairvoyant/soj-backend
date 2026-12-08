@@ -3,7 +3,7 @@ package com.sjdddd.sojbackend.service.impl;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
 import com.sjdddd.sojbackend.mapper.UnifiedMessageMapper;
 import com.sjdddd.sojbackend.model.entity.UnifiedMessage;
 import com.sjdddd.sojbackend.model.entity.User;
@@ -23,7 +23,7 @@ import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import javax.annotation.Resource;
+import jakarta.annotation.Resource;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
@@ -48,7 +48,6 @@ public class UnifiedMessageServiceImpl extends ServiceImpl<UnifiedMessageMapper,
     @Resource
     private RedisTemplate<String, Object> redisTemplate;
 
-    private static final String UNREAD_COUNT_KEY = "message:unread:count:";
     private static final String AGGREGATE_LOCK_KEY = "message:aggregate:lock:";
 
     @Override
@@ -75,8 +74,6 @@ public class UnifiedMessageServiceImpl extends ServiceImpl<UnifiedMessageMapper,
                 return false;
             }
 
-            // 更新未读计数缓存
-            updateUnreadCountCache(message.getRecipientId(), message.getCategoryEnum(), 1);
 
             // 实时推送
             if (message.getIsRealtime() == 1) {
@@ -124,9 +121,8 @@ public class UnifiedMessageServiceImpl extends ServiceImpl<UnifiedMessageMapper,
                     return false;
                 }
 
-                // 批量更新缓存和推送
+                // 批量推送
                 for (UnifiedMessage message : nonAggregateMessages) {
-                    updateUnreadCountCache(message.getRecipientId(), message.getCategoryEnum(), 1);
                     if (message.getIsRealtime() == 1) {
                         publishPushEvent(MessagePushEvent.PushType.TO_USER, message.getRecipientId(), message);
                     }
@@ -200,7 +196,6 @@ public class UnifiedMessageServiceImpl extends ServiceImpl<UnifiedMessageMapper,
                     }
 
                     this.save(newMessage);
-                    updateUnreadCountCache(newMessage.getRecipientId(), newMessage.getCategoryEnum(), 1);
 
                     if (newMessage.getIsRealtime() == 1) {
                         publishPushEvent(MessagePushEvent.PushType.TO_USER, newMessage.getRecipientId(), newMessage);
@@ -234,7 +229,6 @@ public class UnifiedMessageServiceImpl extends ServiceImpl<UnifiedMessageMapper,
 
             boolean saved = this.save(message);
             if (saved) {
-                updateUnreadCountCache(recipientId, message.getCategoryEnum(), 1);
                 if (message.getIsRealtime() == 1) {
                     publishPushEvent(MessagePushEvent.PushType.TO_USER, recipientId, message);
                 }
@@ -254,6 +248,9 @@ public class UnifiedMessageServiceImpl extends ServiceImpl<UnifiedMessageMapper,
     private UnifiedMessage createMessageFromEvent(MessageEvent event) {
         UnifiedMessage message = new UnifiedMessage();
         message.setMessageTypeEnum(event.getMessageType());
+        if (event instanceof AdminMessageEvent admin) {
+            message.setPriority(admin.resolvedPriority());
+        }
         message.setSenderId(event.getSenderId());
         message.setRecipientId(event.getRecipientId());
         message.setSourceType(event.getSourceType());
@@ -269,8 +266,8 @@ public class UnifiedMessageServiceImpl extends ServiceImpl<UnifiedMessageMapper,
         }
 
         // 使用模板生成内容
-        String content = messageTemplateService.generateMessageContent(
-                event.getMessageType(), event.getData());
+        String content = event instanceof AdminMessageEvent admin ? admin.getContent()
+                : messageTemplateService.generateMessageContent(event.getMessageType(), event.getData());
         message.setContent(content);
 
         return message;
@@ -298,30 +295,8 @@ public class UnifiedMessageServiceImpl extends ServiceImpl<UnifiedMessageMapper,
             // 为每个用户创建消息记录
             List<UnifiedMessage> messages = new ArrayList<>();
             for (User user : activeUsers) {
-                // 创建个人消息事件
-                MessageEvent personalEvent = new MessageEvent() {
-                    @Override
-                    public String generateAggregateKey() {
-                        return broadcastEvent.generateAggregateKey() + "_" + user.getId();
-                    }
-
-                    @Override
-                    public String generateUrl() {
-                        return broadcastEvent.generateUrl();
-                    }
-                };
-                
-                // 复制广播事件的属性到个人事件
-                personalEvent.setMessageType(broadcastEvent.getMessageType());
-                personalEvent.setSenderId(broadcastEvent.getSenderId());
-                personalEvent.setRecipientId(user.getId());
-                personalEvent.setSourceType(broadcastEvent.getSourceType());
-                personalEvent.setSourceId(broadcastEvent.getSourceId());
-                personalEvent.setTimestamp(broadcastEvent.getTimestamp());
-                personalEvent.setData(broadcastEvent.getData());
-                
-                // 创建消息实体
-                UnifiedMessage message = createMessageFromEvent(personalEvent);
+                UnifiedMessage message = createMessageFromEvent(broadcastEvent);
+                message.setRecipientId(user.getId());
                 messages.add(message);
             }
 
@@ -332,10 +307,8 @@ public class UnifiedMessageServiceImpl extends ServiceImpl<UnifiedMessageMapper,
                 return false;
             }
 
-            // 更新未读计数并发送推送通知
+            // 发送推送通知
             for (UnifiedMessage message : messages) {
-                // 更新未读计数缓存
-                updateUnreadCountCache(message.getRecipientId(), message.getCategoryEnum(), 1);
 
                 // 实时推送
                 if (message.getIsRealtime() == 1) {
@@ -352,19 +325,6 @@ public class UnifiedMessageServiceImpl extends ServiceImpl<UnifiedMessageMapper,
         }
     }
 
-    /**
-     * 更新未读计数缓存
-     */
-    private void updateUnreadCountCache(Long userId, MessageCategory category, int delta) {
-        try {
-            String key = UNREAD_COUNT_KEY + userId + ":" + category.getCode();
-            redisTemplate.opsForValue().increment(key, delta);
-            redisTemplate.expire(key, 7, TimeUnit.DAYS);
-        } catch (Exception e) {
-            log.warn("更新未读计数缓存失败: userId={}, category={}", userId, category, e);
-        }
-    }
-
     // ========== 消息查询方法 ==========
 
     @Override
@@ -372,7 +332,8 @@ public class UnifiedMessageServiceImpl extends ServiceImpl<UnifiedMessageMapper,
                                                   Integer status, int pageNum, int pageSize) {
         LambdaQueryWrapper<UnifiedMessage> query = new LambdaQueryWrapper<>();
         query.eq(UnifiedMessage::getRecipientId, userId)
-             .eq(UnifiedMessage::getIsDelete, 0);
+             .eq(UnifiedMessage::getIsDelete, 0)
+             .ne(UnifiedMessage::getStatus, 2);
 
         if (category != null) {
             query.eq(UnifiedMessage::getCategory, category.getCode());
@@ -418,17 +379,6 @@ public class UnifiedMessageServiceImpl extends ServiceImpl<UnifiedMessageMapper,
 
     @Override
     public long getUserUnreadCount(Long userId, MessageCategory category) {
-        // 先尝试从缓存获取
-        try {
-            String key = UNREAD_COUNT_KEY + userId + ":" + category.getCode();
-            Object cached = redisTemplate.opsForValue().get(key);
-            if (cached != null) {
-                return Long.parseLong(cached.toString());
-            }
-        } catch (Exception e) {
-            log.warn("获取缓存未读计数失败: userId={}, category={}", userId, category, e);
-        }
-
         // 从数据库查询
         LambdaQueryWrapper<UnifiedMessage> query = new LambdaQueryWrapper<>();
         query.eq(UnifiedMessage::getRecipientId, userId)
@@ -439,26 +389,15 @@ public class UnifiedMessageServiceImpl extends ServiceImpl<UnifiedMessageMapper,
             query.eq(UnifiedMessage::getCategory, category.getCode());
         }
 
-        long count = this.count(query);
-
-        // 更新缓存
-        try {
-            String key = UNREAD_COUNT_KEY + userId + ":" + category.getCode();
-            redisTemplate.opsForValue().set(key, String.valueOf(count), 7, TimeUnit.DAYS);
-        } catch (Exception e) {
-            log.warn("更新未读计数缓存失败: userId={}, category={}", userId, category, e);
-        }
-
-        return count;
+        return this.count(query);
     }
 
     @Override
     public Map<MessageCategory, Long> getUserUnreadCountByCategory(Long userId) {
-        Map<MessageCategory, Long> result = new HashMap<>();
-
-        for (MessageCategory category : MessageCategory.values()) {
-            long count = getUserUnreadCount(userId, category);
-            result.put(category, count);
+        Map<MessageCategory, Long> result = new EnumMap<>(MessageCategory.class);
+        for (MessageCategory category : MessageCategory.values()) result.put(category, 0L);
+        for (Map<String, Object> row : baseMapper.getUserUnreadCountByCategory(userId)) {
+            result.put(MessageCategory.fromCode((String) row.get("category")), ((Number) row.get("count")).longValue());
         }
 
         return result;
@@ -476,16 +415,17 @@ public class UnifiedMessageServiceImpl extends ServiceImpl<UnifiedMessageMapper,
               .set(UnifiedMessage::getStatus, 1)
               .set(UnifiedMessage::getReadTime, new Date());
 
-        boolean updated = this.update(update);
-        if (updated) {
-            // 更新缓存
-            UnifiedMessage message = this.getById(messageId);
-            if (message != null) {
-                updateUnreadCountCache(userId, message.getCategoryEnum(), -1);
-            }
-        }
+        return this.update(update);
+    }
 
-        return updated;
+    @Override
+    @Transactional
+    public boolean markAsUnread(Long messageId, Long userId) {
+        return lambdaUpdate().eq(UnifiedMessage::getId, messageId)
+                .eq(UnifiedMessage::getRecipientId, userId)
+                .eq(UnifiedMessage::getStatus, 1)
+                .set(UnifiedMessage::getStatus, 0)
+                .set(UnifiedMessage::getReadTime, null).update();
     }
 
     @Override
@@ -502,24 +442,7 @@ public class UnifiedMessageServiceImpl extends ServiceImpl<UnifiedMessageMapper,
               .set(UnifiedMessage::getStatus, 1)
               .set(UnifiedMessage::getReadTime, new Date());
 
-        boolean updated = this.update(update);
-        if (updated) {
-            // 更新缓存 - 按分类统计
-            Map<MessageCategory, Integer> categoryCount = new HashMap<>();
-            List<UnifiedMessage> messages = this.listByIds(messageIds);
-            for (UnifiedMessage message : messages) {
-                if (message.getRecipientId().equals(userId) && message.getStatus() == 0) {
-                    MessageCategory category = message.getCategoryEnum();
-                    categoryCount.put(category, categoryCount.getOrDefault(category, 0) + 1);
-                }
-            }
-
-            for (Map.Entry<MessageCategory, Integer> entry : categoryCount.entrySet()) {
-                updateUnreadCountCache(userId, entry.getKey(), -entry.getValue());
-            }
-        }
-
-        return updated;
+        return this.update(update);
     }
 
     @Override
@@ -536,21 +459,7 @@ public class UnifiedMessageServiceImpl extends ServiceImpl<UnifiedMessageMapper,
             update.eq(UnifiedMessage::getCategory, category.getCode());
         }
 
-        boolean updated = this.update(update);
-        if (updated) {
-            // 清空缓存
-            if (category != null) {
-                String key = UNREAD_COUNT_KEY + userId + ":" + category.getCode();
-                redisTemplate.opsForValue().set(key, "0", 7, TimeUnit.DAYS);
-            } else {
-                for (MessageCategory cat : MessageCategory.values()) {
-                    String key = UNREAD_COUNT_KEY + userId + ":" + cat.getCode();
-                    redisTemplate.opsForValue().set(key, "0", 7, TimeUnit.DAYS);
-                }
-            }
-        }
-
-        return updated;
+        return this.update(update);
     }
 
     @Override
@@ -559,18 +468,10 @@ public class UnifiedMessageServiceImpl extends ServiceImpl<UnifiedMessageMapper,
         LambdaUpdateWrapper<UnifiedMessage> update = new LambdaUpdateWrapper<>();
         update.eq(UnifiedMessage::getId, messageId)
               .eq(UnifiedMessage::getRecipientId, userId)
+              .ne(UnifiedMessage::getStatus, 2)
               .set(UnifiedMessage::getStatus, 2);
 
-        boolean updated = this.update(update);
-        if (updated) {
-            // 如果是未读消息，更新缓存
-            UnifiedMessage message = this.getById(messageId);
-            if (message != null && message.getStatus() == 0) {
-                updateUnreadCountCache(userId, message.getCategoryEnum(), -1);
-            }
-        }
-
-        return updated;
+        return this.update(update);
     }
 
     @Override
@@ -580,63 +481,29 @@ public class UnifiedMessageServiceImpl extends ServiceImpl<UnifiedMessageMapper,
             return true;
         }
 
-        // 先查询要删除的消息
-        List<UnifiedMessage> messages = this.listByIds(messageIds);
-        Map<MessageCategory, Integer> unreadCount = new HashMap<>();
-
-        for (UnifiedMessage message : messages) {
-            if (message.getRecipientId().equals(userId) && message.getStatus() == 0) {
-                MessageCategory category = message.getCategoryEnum();
-                unreadCount.put(category, unreadCount.getOrDefault(category, 0) + 1);
-            }
-        }
-
         LambdaUpdateWrapper<UnifiedMessage> update = new LambdaUpdateWrapper<>();
         update.in(UnifiedMessage::getId, messageIds)
               .eq(UnifiedMessage::getRecipientId, userId)
+              .ne(UnifiedMessage::getStatus, 2)
               .set(UnifiedMessage::getStatus, 2);
 
-        boolean updated = this.update(update);
-        if (updated) {
-            // 更新缓存
-            for (Map.Entry<MessageCategory, Integer> entry : unreadCount.entrySet()) {
-                updateUnreadCountCache(userId, entry.getKey(), -entry.getValue());
-            }
-        }
-
-        return updated;
+        return this.update(update);
     }
 
     @Override
     @Transactional
     public boolean clearAllMessages(Long userId, MessageCategory category) {
-        // 先统计未读数量
-        long unreadCount = getUserUnreadCount(userId, category);
-
         LambdaUpdateWrapper<UnifiedMessage> update = new LambdaUpdateWrapper<>();
         update.eq(UnifiedMessage::getRecipientId, userId)
               .eq(UnifiedMessage::getIsDelete, 0)
+              .ne(UnifiedMessage::getStatus, 2)
               .set(UnifiedMessage::getStatus, 2);
 
         if (category != null) {
             update.eq(UnifiedMessage::getCategory, category.getCode());
         }
 
-        boolean updated = this.update(update);
-        if (updated && unreadCount > 0) {
-            // 清空缓存
-            if (category != null) {
-                String key = UNREAD_COUNT_KEY + userId + ":" + category.getCode();
-                redisTemplate.opsForValue().set(key, "0", 7, TimeUnit.DAYS);
-            } else {
-                for (MessageCategory cat : MessageCategory.values()) {
-                    String key = UNREAD_COUNT_KEY + userId + ":" + cat.getCode();
-                    redisTemplate.opsForValue().set(key, "0", 7, TimeUnit.DAYS);
-                }
-            }
-        }
-
-        return updated;
+        return this.update(update);
     }
 
     // ========== 消息聚合方法 ==========
@@ -715,7 +582,6 @@ public class UnifiedMessageServiceImpl extends ServiceImpl<UnifiedMessageMapper,
                     newMessage.setAggregateKey(aggregateKey);
                     boolean saved = this.save(newMessage);
                     if (saved) {
-                        updateUnreadCountCache(newMessage.getRecipientId(), newMessage.getCategoryEnum(), 1);
                         if (newMessage.getIsRealtime() == 1) {
                             publishPushEvent(MessagePushEvent.PushType.TO_USER, newMessage.getRecipientId(), newMessage);
                         }
@@ -760,6 +626,7 @@ public class UnifiedMessageServiceImpl extends ServiceImpl<UnifiedMessageMapper,
             // 获取总消息数
             LambdaQueryWrapper<UnifiedMessage> totalQuery = new LambdaQueryWrapper<>();
             totalQuery.eq(UnifiedMessage::getRecipientId, userId)
+                     .ne(UnifiedMessage::getStatus, 2)
                      .eq(UnifiedMessage::getIsDelete, 0);
             long totalCount = this.count(totalQuery);
 
@@ -774,6 +641,7 @@ public class UnifiedMessageServiceImpl extends ServiceImpl<UnifiedMessageMapper,
             Date startDate = new Date(System.currentTimeMillis() - days * 24 * 60 * 60 * 1000L);
             LambdaQueryWrapper<UnifiedMessage> recentQuery = new LambdaQueryWrapper<>();
             recentQuery.eq(UnifiedMessage::getRecipientId, userId)
+                     .ne(UnifiedMessage::getStatus, 2)
                       .eq(UnifiedMessage::getIsDelete, 0)
                       .ge(UnifiedMessage::getCreateTime, startDate);
             long recentCount = this.count(recentQuery);
@@ -827,6 +695,7 @@ public class UnifiedMessageServiceImpl extends ServiceImpl<UnifiedMessageMapper,
             log.error("获取系统消息统计失败", e);
         }
 
+        statistics.putAll(baseMapper.getAdminDeliveryTotals());
         return statistics;
     }
 

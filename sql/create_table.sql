@@ -1,10 +1,10 @@
 # 数据库初始化
 
 -- 创建库
-create database if not exists soj;
+
 
 -- 切换库
-use soj;
+
 
 -- 用户表
 create table if not exists user
@@ -23,6 +23,10 @@ create table if not exists user
     updateTime   datetime     default CURRENT_TIMESTAMP not null on update CURRENT_TIMESTAMP comment '更新时间',
     isDelete     tinyint      default 0                 not null comment '是否删除',
     lastLoginTime DATETIME DEFAULT NULL COMMENT '最后登录时间',
+    activeAccount varchar(256) generated always as (if(isDelete = 0, userAccount, NULL)) virtual,
+    activeEmail varchar(256) generated always as (if(isDelete = 0, lower(trim(email)), NULL)) virtual,
+    unique key uq_user_active_account (activeAccount),
+    unique key uq_user_active_email (activeEmail),
     index idx_unionId (unionId)
 ) comment '用户' collate = utf8mb4_unicode_ci;
 
@@ -59,6 +63,8 @@ create table if not exists question_submit
     language   varchar(128)                       not null comment '编程语言',
     code       text                               not null comment '用户代码',
     judgeInfo  text                               null comment '判题信息（json 对象）',
+    judgeLeaseOwner char(36) null,
+    judgeLeaseUntil datetime(3) null,
     status     int      default 0                 not null comment '判题状态（0 - 待判题、1 - 判题中、2 - 成功、3 - 失败）',
     questionId bigint                             not null comment '题目 id',
     userId     bigint                             not null comment '创建用户 id',
@@ -82,6 +88,8 @@ CREATE TABLE `question_solve`
     `createTime` datetime                                                       NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建日期',
     `updateTime` datetime                                                       NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新日期',
     `isDelete`   tinyint                                                        NOT NULL DEFAULT 0 COMMENT '是否删除',
+    activeSolve tinyint GENERATED ALWAYS AS (IF(isDelete = 0, 1, NULL)) STORED,
+    UNIQUE KEY uq_solve_active (userId, questionId, activeSolve),
     PRIMARY KEY (`id`) USING BTREE
 ) COLLATE = utf8mb4_unicode_ci COMMENT = '用户已经解决题目数';
 
@@ -316,6 +324,9 @@ CREATE TABLE `contest`
     `createTime`  DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     `updateTime`  DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
     `isDelete`    TINYINT         NOT NULL DEFAULT 0 COMMENT '是否删除 0-否 1-是',
+    `revealStatus` INT NOT NULL DEFAULT 0 COMMENT '0普通 1待揭榜 2滚榜中 3已揭榜',
+    `revealedUserIds` TEXT NULL,
+    `ratingSettled` INT NOT NULL DEFAULT 0,
     PRIMARY KEY (`id`),
     KEY `idx_creatorId` (`creatorId`),
     KEY `idx_status` (`status`),
@@ -355,6 +366,8 @@ CREATE TABLE `contest_registration`
     `createTime` DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     `updateTime` DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
     `isDelete`   TINYINT         NOT NULL DEFAULT 0 COMMENT '是否删除 0-否 1-是',
+    `activeUserId` BIGINT UNSIGNED GENERATED ALWAYS AS (IF(isDelete=0,userId,NULL)) STORED,
+    UNIQUE KEY `uniq_active_registration` (`contestId`,`activeUserId`),
     PRIMARY KEY (`id`),
     KEY `idx_contestId` (`contestId`),
     KEY `idx_userId` (`userId`),
@@ -370,12 +383,15 @@ CREATE TABLE `contest_virtual_participation`
     `contestId`  BIGINT UNSIGNED NOT NULL COMMENT '比赛ID',
     `userId`     BIGINT UNSIGNED NOT NULL COMMENT '用户ID',
     `startTime`  DATETIME        NOT NULL COMMENT '虚拟参赛开始时间',
+    `endTime` DATETIME NULL COMMENT '虚拟参赛实际结束时间',
     `duration`   INT             NOT NULL COMMENT '虚拟参赛时长(分钟)',
     `status`     INT             NOT NULL DEFAULT 0 COMMENT '虚拟参赛状态：0-等待开始, 1-进行中, 2-已结束',
     `isRated`    INT             NOT NULL DEFAULT 0 COMMENT '是否计入积分：0-不计入，1-计入',
     `createTime` DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     `updateTime` DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
     `isDelete`   TINYINT         NOT NULL DEFAULT 0 COMMENT '是否删除 0-否 1-是',
+    `activeUserId` BIGINT UNSIGNED GENERATED ALWAYS AS (IF(isDelete=0,userId,NULL)) STORED,
+    UNIQUE KEY `uniq_active_virtual` (`contestId`,`activeUserId`),
     PRIMARY KEY (`id`),
     KEY `idx_contestId` (`contestId`),
     KEY `idx_userId` (`userId`),
@@ -397,6 +413,8 @@ CREATE TABLE `contest_submission`
     `code`                    TEXT            NOT NULL COMMENT '代码',
     `status`                  INT             NOT NULL DEFAULT 0 COMMENT '判题状态',
     `judgeInfo`               TEXT COMMENT '判题信息',
+    judgeLeaseOwner char(36) null,
+    judgeLeaseUntil datetime(3) null,
     `score`                   INT             NOT NULL DEFAULT 0 COMMENT '得分',
     `isVirtual`               TINYINT         NOT NULL DEFAULT 0 COMMENT '是否虚拟参赛 0-否 1-是',
     `virtualParticipationId`  BIGINT UNSIGNED DEFAULT NULL COMMENT '虚拟参赛ID',

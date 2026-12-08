@@ -3,9 +3,12 @@ package com.sjdddd.sojbackend.manager;
 import com.qcloud.cos.COSClient;
 import com.qcloud.cos.model.PutObjectRequest;
 import com.qcloud.cos.model.PutObjectResult;
+import com.sjdddd.sojbackend.common.ErrorCode;
 import com.sjdddd.sojbackend.config.CosClientConfig;
+import com.sjdddd.sojbackend.exception.BusinessException;
 import java.io.File;
-import javax.annotation.Resource;
+import jakarta.annotation.Resource;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
@@ -17,7 +20,7 @@ public class CosManager {
     @Resource
     private CosClientConfig cosClientConfig;
 
-    @Resource
+    @Autowired(required = false)
     private COSClient cosClient;
 
     /**
@@ -28,6 +31,9 @@ public class CosManager {
      * @return
      */
     public PutObjectResult putObject(String key, String localFilePath) {
+        if (cosClient == null) {
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "对象存储（腾讯云 COS）未配置");
+        }
         PutObjectRequest putObjectRequest = new PutObjectRequest(cosClientConfig.getBucket(), key,
                 new File(localFilePath));
         return cosClient.putObject(putObjectRequest);
@@ -41,6 +47,9 @@ public class CosManager {
      * @return
      */
     public PutObjectResult putObject(String key, File file) {
+        if (cosClient == null) {
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "对象存储（腾讯云 COS）未配置");
+        }
         PutObjectRequest putObjectRequest = new PutObjectRequest(cosClientConfig.getBucket(), key,
                 file);
         return cosClient.putObject(putObjectRequest);

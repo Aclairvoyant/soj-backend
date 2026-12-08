@@ -1,7 +1,6 @@
 package com.sjdddd.sojbackend.controller;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.sjdddd.sojbackend.annotation.AuthCheck;
 import com.sjdddd.sojbackend.annotation.PermissionCheck;
 import com.sjdddd.sojbackend.common.BaseResponse;
 import com.sjdddd.sojbackend.common.DeleteRequest;
@@ -20,15 +19,16 @@ import com.sjdddd.sojbackend.model.vo.contest.ContestQuestionVO;
 import com.sjdddd.sojbackend.model.vo.contest.ContestVO;
 import com.sjdddd.sojbackend.service.ContestService;
 import com.sjdddd.sojbackend.service.UserService;
-import io.swagger.annotations.Api;
-import io.swagger.annotations.ApiOperation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import io.swagger.v3.oas.annotations.Operation;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.BeanUtils;
 import org.springframework.web.bind.annotation.*;
 
-import javax.annotation.Resource;
-import javax.servlet.http.HttpServletRequest;
+import jakarta.annotation.Resource;
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
+import java.util.Date;
 import java.util.stream.Collectors;
 
 /**
@@ -36,7 +36,7 @@ import java.util.stream.Collectors;
  */
 @RestController
 @RequestMapping("/contest")
-@Api(tags = "比赛接口")
+@Tag(name = "比赛接口")
 @Slf4j
 @CrossOrigin
 public class ContestController {
@@ -46,14 +46,26 @@ public class ContestController {
 
     @Resource
     private UserService userService;
+    @Resource private com.sjdddd.sojbackend.service.ContestRegistrationService registrationService;
+
+    @GetMapping("/stats/all")
+    @PermissionCheck(permissions = "contest_manage:view", mustRole = UserConstant.ADMIN_ROLE)
+    public BaseResponse<java.util.Map<String,Long>> allStats() {
+        Date now = new Date();
+        java.util.Map<String,Long> stats = new java.util.LinkedHashMap<>();
+        stats.put("totalContests",contestService.count());
+        stats.put("runningContests",contestService.count(new com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<Contest>().le("startTime",now).gt("endTime",now)));
+        stats.put("upcomingContests",contestService.count(new com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<Contest>().gt("startTime",now)));
+        stats.put("totalParticipants",registrationService.count(new com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<com.sjdddd.sojbackend.model.entity.ContestRegistration>().eq("status",1)));
+        return ResultUtils.success(stats);
+    }
 
     /**
      * 创建比赛
      */
     @PostMapping("/add")
-    @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
-    @PermissionCheck(permissions = "contest_manage:create")
-    @ApiOperation("创建比赛")
+    @PermissionCheck(permissions = "contest_manage:create", mustRole = UserConstant.ADMIN_ROLE)
+    @Operation(summary = "创建比赛")
     public BaseResponse<Long> addContest(@RequestBody ContestAddRequest contestAddRequest, HttpServletRequest request) {
         if (contestAddRequest == null) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
@@ -88,9 +100,8 @@ public class ContestController {
      * 删除比赛
      */
     @PostMapping("/delete")
-    @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
-    @PermissionCheck(permissions = "contest_manage:delete")
-    @ApiOperation("删除比赛")
+    @PermissionCheck(permissions = "contest_manage:delete", mustRole = UserConstant.ADMIN_ROLE)
+    @Operation(summary = "删除比赛")
     public BaseResponse<Boolean> deleteContest(@RequestBody DeleteRequest deleteRequest, HttpServletRequest request) {
         if (deleteRequest == null || deleteRequest.getId() <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
@@ -114,9 +125,8 @@ public class ContestController {
      * 更新比赛
      */
     @PostMapping("/update")
-    @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
-    @PermissionCheck(permissions = "contest_manage:edit")
-    @ApiOperation("更新比赛")
+    @PermissionCheck(permissions = "contest_manage:edit", mustRole = UserConstant.ADMIN_ROLE)
+    @Operation(summary = "更新比赛")
     public BaseResponse<Boolean> updateContest(@RequestBody ContestUpdateRequest contestUpdateRequest, HttpServletRequest request) {
         if (contestUpdateRequest == null || contestUpdateRequest.getId() <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
@@ -154,7 +164,7 @@ public class ContestController {
      * 根据 id 获取比赛
      */
     @GetMapping("/get/{id}")
-    @ApiOperation("根据id获取比赛")
+    @Operation(summary = "根据id获取比赛")
     public BaseResponse<ContestVO> getContestById(@PathVariable Long id, HttpServletRequest request) {
         if (id <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
@@ -168,7 +178,7 @@ public class ContestController {
      * 分页获取比赛列表
      */
     @PostMapping("/list/page")
-    @ApiOperation("分页获取比赛列表")
+    @Operation(summary = "分页获取比赛列表")
     public BaseResponse<Page<ContestVO>> listContestByPage(@RequestBody ContestQueryRequest contestQueryRequest, HttpServletRequest request) {
         long current = contestQueryRequest.getCurrent();
         long size = contestQueryRequest.getPageSize();
@@ -176,8 +186,13 @@ public class ContestController {
         // 限制爬虫
         ThrowUtils.throwIf(size > 50, ErrorCode.PARAMS_ERROR);
 
-        Page<Contest> contestPage = contestService.page(new Page<>(current, size),
-                contestService.getQueryWrapper(contestQueryRequest));
+        ThrowUtils.throwIf(current < 1 || size < 1, ErrorCode.PARAMS_ERROR);
+        var query = contestService.getQueryWrapper(contestQueryRequest);
+        if (Boolean.TRUE.equals(contestQueryRequest.getOnlyRegistered())) {
+            var ids = registrationService.getUserRegisteredContestIds(userService.getLoginUser(request).getId());
+            if (ids.isEmpty()) query.eq("id",-1); else query.in("id",ids);
+        }
+        Page<Contest> contestPage = contestService.page(new Page<>(current, size), query);
 
         return ResultUtils.success(contestService.getContestVOPage(contestPage, request));
     }
@@ -186,7 +201,7 @@ public class ContestController {
      * 获取我创建的比赛
      */
     @GetMapping("/my/list")
-    @ApiOperation("获取我创建的比赛")
+    @Operation(summary = "获取我创建的比赛")
     public BaseResponse<List<ContestVO>> getMyContests(HttpServletRequest request) {
         User loginUser = userService.getLoginUser(request);
         List<ContestVO> contestVOList = contestService.getUserCreatedContests(loginUser.getId(), request);
@@ -197,7 +212,7 @@ public class ContestController {
      * 获取公开比赛列表
      */
     @GetMapping("/public/list")
-    @ApiOperation("获取公开比赛列表")
+    @Operation(summary = "获取公开比赛列表")
     public BaseResponse<List<ContestVO>> getPublicContests(HttpServletRequest request) {
         List<ContestVO> contestVOList = contestService.getPublicContests(request);
         return ResultUtils.success(contestVOList);
@@ -207,7 +222,7 @@ public class ContestController {
      * 获取进行中的比赛列表
      */
     @GetMapping("/running/list")
-    @ApiOperation("获取进行中的比赛列表")
+    @Operation(summary = "获取进行中的比赛列表")
     public BaseResponse<List<ContestVO>> getRunningContests(HttpServletRequest request) {
         List<ContestVO> contestVOList = contestService.getRunningContests(request);
         return ResultUtils.success(contestVOList);
@@ -217,7 +232,7 @@ public class ContestController {
      * 获取即将开始的比赛列表
      */
     @GetMapping("/upcoming/list")
-    @ApiOperation("获取即将开始的比赛列表")
+    @Operation(summary = "获取即将开始的比赛列表")
     public BaseResponse<List<ContestVO>> getUpcomingContests(@RequestParam(defaultValue = "24") Integer hours, HttpServletRequest request) {
         List<ContestVO> contestVOList = contestService.getUpcomingContests(hours, request);
         return ResultUtils.success(contestVOList);
@@ -227,7 +242,7 @@ public class ContestController {
      * 检查比赛访问权限
      */
     @PostMapping("/access/check")
-    @ApiOperation("检查比赛访问权限")
+    @Operation(summary = "检查比赛访问权限")
     public BaseResponse<Boolean> checkContestAccess(@RequestParam Long contestId, @RequestParam(required = false) String password) {
         if (contestId <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
@@ -244,9 +259,8 @@ public class ContestController {
      * 更新比赛状态
      */
     @PostMapping("/status/update")
-    @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
-    @PermissionCheck(permissions = "contest_manage:edit")
-    @ApiOperation("更新比赛状态")
+    @PermissionCheck(permissions = "contest_manage:edit", mustRole = UserConstant.ADMIN_ROLE)
+    @Operation(summary = "更新比赛状态")
     public BaseResponse<Boolean> updateContestStatus(@RequestParam Long contestId, @RequestParam Integer status) {
         if (contestId <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
@@ -260,9 +274,8 @@ public class ContestController {
      * 批量更新比赛状态
      */
     @PostMapping("/status/batch-update")
-    @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
-    @PermissionCheck(permissions = "contest_manage:edit")
-    @ApiOperation("批量更新比赛状态")
+    @PermissionCheck(permissions = "contest_manage:edit", mustRole = UserConstant.ADMIN_ROLE)
+    @Operation(summary = "批量更新比赛状态")
     public BaseResponse<Boolean> batchUpdateContestStatus(@RequestParam List<Long> contestIds, @RequestParam Integer status) {
         if (contestIds == null || contestIds.isEmpty()) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
@@ -276,7 +289,7 @@ public class ContestController {
      * 获取比赛统计信息
      */
     @GetMapping("/stats/{id}")
-    @ApiOperation("获取比赛统计信息")
+    @Operation(summary = "获取比赛统计信息")
     public BaseResponse<ContestVO> getContestStats(@PathVariable Long id, HttpServletRequest request) {
         if (id <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
@@ -290,7 +303,7 @@ public class ContestController {
      * 获取我的比赛报名列表
      */
     @GetMapping("/my-registrations")
-    @ApiOperation("获取我的比赛报名列表")
+    @Operation(summary = "获取我的比赛报名列表")
     public BaseResponse<List<ContestVO>> getMyRegistrations(@RequestParam(defaultValue = "1") int page,
                                                             @RequestParam(defaultValue = "20") int size,
                                                             HttpServletRequest request) {
@@ -303,7 +316,7 @@ public class ContestController {
      * 获取比赛题目列表
      */
     @GetMapping("/{contestId}/questions")
-    @ApiOperation("获取比赛题目列表")
+    @Operation(summary = "获取比赛题目列表")
     public BaseResponse<List<ContestQuestionVO>> getContestQuestions(
             @PathVariable Long contestId, HttpServletRequest request) {
         if (contestId <= 0) {
@@ -315,7 +328,7 @@ public class ContestController {
         ThrowUtils.throwIf(contest == null, ErrorCode.NOT_FOUND_ERROR, "比赛不存在");
 
         // 检查权限：比赛开始后才能查看题目，或者是管理员/创建者
-        User loginUser = userService.getLoginUser(request);
+        User loginUser = userService.getLoginUserPermitNull(request);
         boolean canView = contestService.canViewContestQuestions(contest, loginUser);
         ThrowUtils.throwIf(!canView, ErrorCode.NO_AUTH_ERROR, "无权限查看比赛题目");
 
@@ -327,7 +340,7 @@ public class ContestController {
      * 获取比赛单个题目详情
      */
     @GetMapping("/{contestId}/question/{questionId}")
-    @ApiOperation("获取比赛单个题目详情")
+    @Operation(summary = "获取比赛单个题目详情")
     public BaseResponse<ContestQuestionVO> getContestQuestion(
             @PathVariable Long contestId,
             @PathVariable Long questionId,
@@ -341,7 +354,7 @@ public class ContestController {
         ThrowUtils.throwIf(contest == null, ErrorCode.NOT_FOUND_ERROR, "比赛不存在");
 
         // 检查权限
-        User loginUser = userService.getLoginUser(request);
+        User loginUser = userService.getLoginUserPermitNull(request);
         boolean canView = contestService.canViewContestQuestions(contest, loginUser);
         ThrowUtils.throwIf(!canView, ErrorCode.NO_AUTH_ERROR, "无权限查看比赛题目");
 
@@ -355,7 +368,7 @@ public class ContestController {
      * 获取比赛题目数量
      */
     @GetMapping("/{contestId}/questions/count")
-    @ApiOperation("获取比赛题目数量")
+    @Operation(summary = "获取比赛题目数量")
     public BaseResponse<Integer> getContestQuestionCount(@PathVariable Long contestId) {
         if (contestId <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
@@ -373,9 +386,8 @@ public class ContestController {
      * 管理员获取比赛题目列表（包含答案和用例）
      */
     @GetMapping("/{contestId}/questions/admin")
-    @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
-    @PermissionCheck(permissions = "contest_manage:view")
-    @ApiOperation("管理员获取比赛题目列表")
+    @PermissionCheck(permissions = "contest_manage:view", mustRole = UserConstant.ADMIN_ROLE)
+    @Operation(summary = "管理员获取比赛题目列表")
     public BaseResponse<List<ContestQuestionVO>> getContestQuestionsForAdmin(
             @PathVariable Long contestId) {
         if (contestId <= 0) {

@@ -14,13 +14,13 @@ import com.sjdddd.sojbackend.model.vo.contest.ContestRegistrationVO;
 import com.sjdddd.sojbackend.service.ContestRegistrationService;
 import com.sjdddd.sojbackend.service.ContestService;
 import com.sjdddd.sojbackend.service.UserService;
-import io.swagger.annotations.Api;
-import io.swagger.annotations.ApiOperation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import io.swagger.v3.oas.annotations.Operation;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.*;
 
-import javax.annotation.Resource;
-import javax.servlet.http.HttpServletRequest;
+import jakarta.annotation.Resource;
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.Date;
 import java.util.List;
 
@@ -29,7 +29,7 @@ import java.util.List;
  */
 @RestController
 @RequestMapping("/contest/register")
-@Api(tags = "比赛报名接口")
+@Tag(name = "比赛报名接口")
 @Slf4j
 @CrossOrigin
 public class ContestRegistrationController {
@@ -48,7 +48,7 @@ public class ContestRegistrationController {
      */
     @PostMapping("/{contestId}")
     @LoginCheck
-    @ApiOperation("报名比赛")
+    @Operation(summary = "报名比赛")
     public BaseResponse<Boolean> registerContest(@PathVariable Long contestId,
                                                 @RequestBody(required = false) ContestRegisterRequest request,
                                                 HttpServletRequest httpRequest) {
@@ -76,10 +76,10 @@ public class ContestRegistrationController {
         if (!canRegister) {
             Date now = new Date();
             // 检查报名时间
-            if (contest != null && now.after(contest.getRegisterEndTime())) {
+            if (contest != null && contest.getRegisterEndTime() != null && now.after(contest.getRegisterEndTime())) {
                 throw new BusinessException(ErrorCode.OPERATION_ERROR, "比赛报名时间已结束");
             }
-            if (contest != null && now.before(contest.getRegisterStartTime())) {
+            if (contest != null && contest.getRegisterStartTime() != null && now.before(contest.getRegisterStartTime())) {
                 throw new BusinessException(ErrorCode.OPERATION_ERROR, "比赛报名尚未开始");
             }
 
@@ -105,7 +105,7 @@ public class ContestRegistrationController {
      */
     @DeleteMapping("/{contestId}")
     @LoginCheck
-    @ApiOperation("取消报名")
+    @Operation(summary = "取消报名")
     public BaseResponse<Boolean> unregisterContest(@PathVariable Long contestId, HttpServletRequest request) {
         if (contestId <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
@@ -126,7 +126,7 @@ public class ContestRegistrationController {
      */
     @GetMapping("/{contestId}/status")
     @LoginCheck
-    @ApiOperation("检查报名状态")
+    @Operation(summary = "检查报名状态")
     public BaseResponse<Boolean> checkRegistrationStatus(@PathVariable Long contestId, HttpServletRequest request) {
         if (contestId <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
@@ -141,7 +141,7 @@ public class ContestRegistrationController {
      * 获取报名列表
      */
     @GetMapping("/{contestId}/list")
-    @ApiOperation("获取比赛报名列表")
+    @Operation(summary = "获取比赛报名列表")
     public BaseResponse<List<ContestRegistrationVO>> getRegistrationList(@PathVariable Long contestId, HttpServletRequest request) {
         if (contestId <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
@@ -168,7 +168,7 @@ public class ContestRegistrationController {
      */
     @GetMapping("/my/list")
     @LoginCheck
-    @ApiOperation("获取我报名的比赛")
+    @Operation(summary = "获取我报名的比赛")
     public BaseResponse<List<ContestRegistrationVO>> getMyRegistrations(HttpServletRequest request) {
         User loginUser = userService.getLoginUser(request);
         List<ContestRegistrationVO> registrationList = contestRegistrationService.getMyRegistrations(loginUser.getId());
@@ -179,7 +179,7 @@ public class ContestRegistrationController {
      * 获取比赛报名人数
      */
     @GetMapping("/{contestId}/count")
-    @ApiOperation("获取比赛报名人数")
+    @Operation(summary = "获取比赛报名人数")
     public BaseResponse<Integer> getParticipantCount(@PathVariable Long contestId) {
         if (contestId <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
@@ -194,7 +194,7 @@ public class ContestRegistrationController {
      */
     @PostMapping("/{contestId}/batch")
     @LoginCheck
-    @ApiOperation("批量报名")
+    @Operation(summary = "批量报名")
     public BaseResponse<Boolean> batchRegister(@PathVariable Long contestId,
                                               @RequestBody List<Long> userIds,
                                               HttpServletRequest request) {
@@ -204,7 +204,7 @@ public class ContestRegistrationController {
 
         // 检查权限：只有管理员可以批量报名
         User loginUser = userService.getLoginUser(request);
-        if (!UserConstant.ADMIN_ROLE.equals(loginUser.getUserRole())) {
+        if (!userService.isAdmin(loginUser)) {
             throw new BusinessException(ErrorCode.NO_AUTH_ERROR, "无权限进行批量报名");
         }
 

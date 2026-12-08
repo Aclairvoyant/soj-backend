@@ -12,6 +12,11 @@ import java.util.List;
  */
 @Mapper
 public interface ContestQuestionMapper extends BaseMapper<ContestQuestion> {
+    @org.apache.ibatis.annotations.Select("SELECT * FROM contest_question WHERE contestId = #{contestId}")
+    List<ContestQuestion> selectIncludingDeleted(Long contestId);
+    @org.apache.ibatis.annotations.Update("UPDATE contest_question SET isDelete=0, sortOrder=#{sortOrder}, score=#{score} WHERE id=#{id}")
+    int restore(@Param("id") Long id, @Param("sortOrder") int sortOrder, @Param("score") int score);
+
     
     /**
      * 根据比赛ID获取题目列表

@@ -34,7 +34,7 @@ public class ContestRankingVO implements Serializable {
     private Integer totalScore;
 
     /**
-     * 总用时（秒）
+     * 总用时（分钟）
      */
     private Integer totalTime;
 

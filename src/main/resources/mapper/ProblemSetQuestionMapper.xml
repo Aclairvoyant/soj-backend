@@ -16,4 +16,31 @@
         FROM problem_set_question
         WHERE questionId = #{questionId} AND isDelete = 0
     </select>
+    <sql id="practiceMembers">
+        SELECT questionId, MIN(sortOrder) AS position
+        FROM problem_set_question WHERE problemSetId = #{setId} AND isDelete = 0
+        GROUP BY questionId
+    </sql>
+    <sql id="practiceFrom">
+        FROM (<include refid="practiceMembers"/>) members
+        JOIN question q ON q.id = members.questionId
+        WHERE q.isPublic = 1 AND q.contestOnly = 0 AND q.isDelete = 0
+    </sql>
+    <select id="practiceQuestions" resultType="com.sjdddd.sojbackend.model.entity.Question">
+        SELECT q.* <include refid="practiceFrom"/>
+        ORDER BY members.position, members.questionId
+    </select>
+    <resultMap id="progress" type="com.sjdddd.sojbackend.service.ProblemSetStatService$ProblemSetProgressStat">
+        <constructor>
+            <arg column="completed" javaType="java.lang.Integer"/>
+            <arg column="total" javaType="java.lang.Integer"/>
+        </constructor>
+    </resultMap>
+    <select id="practiceProgress" resultMap="progress">
+        SELECT COUNT(CASE WHEN EXISTS (
+            SELECT 1 FROM question_solve solved
+            WHERE solved.userId = #{userId} AND solved.questionId = q.id AND solved.isDelete = 0
+        ) THEN 1 END) AS completed, COUNT(*) AS total
+        <include refid="practiceFrom"/>
+    </select>
 </mapper> 

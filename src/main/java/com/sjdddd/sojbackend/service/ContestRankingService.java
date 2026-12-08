@@ -1,6 +1,6 @@
 package com.sjdddd.sojbackend.service;
 
-import com.baomidou.mybatisplus.extension.service.IService;
+import com.baomidou.mybatisplus.spring.service.IService;
 import com.sjdddd.sojbackend.model.entity.ContestRanking;
 import com.sjdddd.sojbackend.model.vo.contest.ACMContestRankingVO;
 import com.sjdddd.sojbackend.model.vo.contest.ContestRankingVO;
@@ -53,6 +53,7 @@ public interface ContestRankingService extends IService<ContestRanking> {
      * 获取用户排名
      */
     ContestRankingVO getUserRanking(Long contestId, Long userId);
+    ContestRankingVO getUserRanking(Long contestId, Long userId, Integer category);
 
     /**
      * 获取用户排名位置

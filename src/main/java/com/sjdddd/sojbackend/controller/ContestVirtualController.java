@@ -9,13 +9,13 @@ import com.sjdddd.sojbackend.model.entity.User;
 import com.sjdddd.sojbackend.model.vo.contest.VirtualParticipationVO;
 import com.sjdddd.sojbackend.service.ContestVirtualParticipationService;
 import com.sjdddd.sojbackend.service.UserService;
-import io.swagger.annotations.Api;
-import io.swagger.annotations.ApiOperation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import io.swagger.v3.oas.annotations.Operation;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.*;
 
-import javax.annotation.Resource;
-import javax.servlet.http.HttpServletRequest;
+import jakarta.annotation.Resource;
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 
 /**
@@ -23,13 +23,16 @@ import java.util.List;
  */
 @RestController
 @RequestMapping("/contest/virtual")
-@Api(tags = "虚拟参赛接口")
+@Tag(name = "虚拟参赛接口")
 @Slf4j
 @CrossOrigin
 public class ContestVirtualController {
+    @Resource private com.sjdddd.sojbackend.service.ContestAccessService accessService;
 
     @Resource
     private ContestVirtualParticipationService virtualParticipationService;
+
+    @Resource private com.sjdddd.sojbackend.service.ContestService contestService;
 
     @Resource
     private UserService userService;
@@ -39,8 +42,10 @@ public class ContestVirtualController {
      */
     @PostMapping("/start/{contestId}")
     @LoginCheck
-    @ApiOperation("开始虚拟参赛")
+    @Operation(summary = "开始虚拟参赛")
     public BaseResponse<VirtualParticipationVO> startVirtualParticipation(@PathVariable Long contestId,
+                                                                         @RequestParam(required = false) String password,
+                                                                         @RequestParam(required = false) Integer duration,
                                                                          HttpServletRequest request) {
         if (contestId <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
@@ -48,13 +53,16 @@ public class ContestVirtualController {
         
         User loginUser = userService.getLoginUser(request);
         
+        var contest = accessService.requireContest(contestId);
+        if (!contestService.checkContestAccess(contest, password) && !contestService.canManageContest(contest, loginUser.getId()))
+            throw new BusinessException(ErrorCode.NO_AUTH_ERROR, "比赛密码错误");
         // 检查是否可以开始虚拟参赛
         boolean canStart = virtualParticipationService.canStartVirtualParticipation(contestId, loginUser.getId());
         if (!canStart) {
             throw new BusinessException(ErrorCode.OPERATION_ERROR, "无法开始虚拟参赛");
         }
         
-        Long participationId = virtualParticipationService.startVirtualParticipation(contestId, loginUser.getId());
+        Long participationId = virtualParticipationService.startVirtualParticipation(contestId, loginUser.getId(), duration);
         
         // 获取虚拟参赛详情
         VirtualParticipationVO participationVO = getVirtualParticipationDetail(contestId, loginUser.getId());
@@ -67,9 +75,10 @@ public class ContestVirtualController {
      */
     @PostMapping("/end/{contestId}")
     @LoginCheck
-    @ApiOperation("结束虚拟参赛")
+    @Operation(summary = "结束虚拟参赛")
     public BaseResponse<Boolean> endVirtualParticipation(@PathVariable Long contestId,
                                                         HttpServletRequest request) {
+        accessService.requireRead(contestId, request);
         if (contestId <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
@@ -91,9 +100,10 @@ public class ContestVirtualController {
      */
     @GetMapping("/detail/{contestId}")
     @LoginCheck
-    @ApiOperation("获取虚拟参赛详情")
+    @Operation(summary = "获取虚拟参赛详情")
     public BaseResponse<VirtualParticipationVO> getVirtualParticipationDetail(@PathVariable Long contestId,
                                                                              HttpServletRequest request) {
+        accessService.requireContest(contestId);
         if (contestId <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
@@ -108,8 +118,9 @@ public class ContestVirtualController {
      * 获取虚拟参赛列表
      */
     @GetMapping("/list/{contestId}")
-    @ApiOperation("获取虚拟参赛列表")
-    public BaseResponse<List<VirtualParticipationVO>> getVirtualParticipationList(@PathVariable Long contestId) {
+    @Operation(summary = "获取虚拟参赛列表")
+    public BaseResponse<List<VirtualParticipationVO>> getVirtualParticipationList(@PathVariable Long contestId, HttpServletRequest request) {
+        accessService.requireRead(contestId, request);
         if (contestId <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
@@ -123,7 +134,7 @@ public class ContestVirtualController {
      */
     @GetMapping("/my/list")
     @LoginCheck
-    @ApiOperation("获取我的虚拟参赛列表")
+    @Operation(summary = "获取我的虚拟参赛列表")
     public BaseResponse<List<VirtualParticipationVO>> getMyVirtualParticipations(HttpServletRequest request) {
         User loginUser = userService.getLoginUser(request);
         List<VirtualParticipationVO> participationList = virtualParticipationService.getUserVirtualParticipations(loginUser.getId());
@@ -135,9 +146,10 @@ public class ContestVirtualController {
      */
     @GetMapping("/status/{contestId}")
     @LoginCheck
-    @ApiOperation("检查虚拟参赛状态")
+    @Operation(summary = "检查虚拟参赛状态")
     public BaseResponse<Boolean> checkVirtualParticipationStatus(@PathVariable Long contestId,
                                                                 HttpServletRequest request) {
+        accessService.requireContest(contestId);
         if (contestId <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
@@ -152,7 +164,7 @@ public class ContestVirtualController {
      */
     @GetMapping("/can-start/{contestId}")
     @LoginCheck
-    @ApiOperation("检查是否可以开始虚拟参赛")
+    @Operation(summary = "检查是否可以开始虚拟参赛")
     public BaseResponse<Boolean> canStartVirtualParticipation(@PathVariable Long contestId,
                                                              HttpServletRequest request) {
         if (contestId <= 0) {
@@ -168,8 +180,9 @@ public class ContestVirtualController {
      * 获取比赛虚拟参赛人数
      */
     @GetMapping("/count/{contestId}")
-    @ApiOperation("获取比赛虚拟参赛人数")
-    public BaseResponse<Integer> getVirtualParticipantCount(@PathVariable Long contestId) {
+    @Operation(summary = "获取比赛虚拟参赛人数")
+    public BaseResponse<Integer> getVirtualParticipantCount(@PathVariable Long contestId, HttpServletRequest request) {
+        accessService.requireRead(contestId, request);
         if (contestId <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
@@ -182,7 +195,7 @@ public class ContestVirtualController {
      * 获取用户虚拟参赛次数
      */
     @GetMapping("/user-count/{userId}")
-    @ApiOperation("获取用户虚拟参赛次数")
+    @Operation(summary = "获取用户虚拟参赛次数")
     public BaseResponse<Integer> getUserVirtualParticipationCount(@PathVariable Long userId) {
         if (userId <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);

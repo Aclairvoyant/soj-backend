@@ -1,7 +1,7 @@
 package com.sjdddd.sojbackend.service;
 
 import com.sjdddd.sojbackend.model.entity.QuestionSolve;
-import com.baomidou.mybatisplus.extension.service.IService;
+import com.baomidou.mybatisplus.spring.service.IService;
 import com.sjdddd.sojbackend.model.entity.User;
 import com.sjdddd.sojbackend.model.vo.PersonalDataVO;
 

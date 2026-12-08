@@ -47,7 +47,17 @@ public class AdminMessageEvent extends MessageEvent {
 
     public AdminMessageEvent(MessageType messageType, Long senderId, Long recipientId) {
         super(messageType, senderId, recipientId);
-        this.priority = "medium";
+    }
+
+    public int resolvedPriority() {
+        if (priority == null) return getMessageType().getPriority();
+        return switch (priority.toLowerCase(java.util.Locale.ROOT)) {
+            case "1", "low" -> 1;
+            case "2", "medium" -> 2;
+            case "3", "high" -> 3;
+            case "4", "urgent" -> 4;
+            default -> throw new IllegalArgumentException("无效的消息优先级");
+        };
     }
 
     @Override
@@ -63,19 +73,8 @@ public class AdminMessageEvent extends MessageEvent {
 
     @Override
     public String generateUrl() {
-        // 根据消息类型生成跳转URL
-        switch (getMessageType()) {
-            case SYSTEM_NOTICE:
-                return "/notices/system";
-            case ADMIN_ANNOUNCEMENT:
-                return "/notices/announcements";
-            case EMERGENCY_NOTICE:
-                return "/notices/emergency";
-            case PRIVATE_MESSAGE:
-                return "/messages/private";
-            default:
-                return "/messages";
-        }
+        return "ADMIN_CONTEST".equals(getSourceType()) && getSourceId() != null
+                ? "/contest/" + getSourceId() : "/message/center";
     }
 
     /**
@@ -87,7 +86,6 @@ public class AdminMessageEvent extends MessageEvent {
         event.setTitle(title);
         event.setContent(content);
         event.setBroadcast(true);
-        event.setPriority("medium");
         
         // 将标题和内容添加到数据映射中，供模板处理使用
         event.addData("title", title);
@@ -105,7 +103,6 @@ public class AdminMessageEvent extends MessageEvent {
         event.setTitle(title);
         event.setContent(content);
         event.setBroadcast(false);
-        event.setPriority("medium");
         
         // 将标题和内容添加到数据映射中，供模板处理使用
         event.addData("title", title);

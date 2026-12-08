@@ -19,6 +19,12 @@ public class Contest implements Serializable {
      */
     @TableId(type = IdType.ASSIGN_ID)
     private Long id;
+
+    private Integer ratingSettled;
+
+    private Integer revealStatus;
+
+    private String revealedUserIds;
     
     /**
      * 比赛标题

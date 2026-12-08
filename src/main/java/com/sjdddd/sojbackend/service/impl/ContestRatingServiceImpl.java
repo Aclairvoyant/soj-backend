@@ -1,7 +1,7 @@
 package com.sjdddd.sojbackend.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
-import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
 import com.sjdddd.sojbackend.constant.ContestConstant;
 import com.sjdddd.sojbackend.mapper.ContestRatingMapper;
 import com.sjdddd.sojbackend.model.entity.Contest;
@@ -17,10 +17,11 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import javax.annotation.Resource;
+import jakarta.annotation.Resource;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
@@ -46,6 +47,9 @@ public class ContestRatingServiceImpl extends ServiceImpl<ContestRatingMapper, C
 
     @Resource
     private UserRatingService userRatingService;
+
+    @Resource private com.sjdddd.sojbackend.mapper.UserRatingHistoryMapper historyMapper;
+    @Resource private com.sjdddd.sojbackend.service.ContestSubmissionService submissionService;
 
     private static final int INITIAL_RATING = 1500;
     private static final double ELO_BASE = 10.0;
@@ -84,10 +88,11 @@ public class ContestRatingServiceImpl extends ServiceImpl<ContestRatingMapper, C
     @Override
     public ContestRating calculateUserRating(Long contestId, Long userId, Integer rank, Integer performance) {
         // 获取用户当前积分（优先从user_rating表获取，确保数据一致性）
-        Integer currentRating = getUserCurrentRating(userId);
+        var previous = getUserContestRating(contestId,userId);
+        Integer currentRating = previous == null ? getUserCurrentRating(userId) : previous.getOldRating();
 
         // 获取比赛参与人数（用于ELO计算）
-        int totalParticipants = contestRankingService.getParticipantCount(contestId);
+        int totalParticipants = contestRankingService.getOfficialParticipantCount(contestId);
 
         // 使用ELO算法计算积分变化
         int ratingChange = calculateELORatingChange(currentRating, rank, totalParticipants);
@@ -114,51 +119,9 @@ public class ContestRatingServiceImpl extends ServiceImpl<ContestRatingMapper, C
     @Override
     @Transactional
     public boolean batchUpdateRating(List<ContestRating> ratings) {
-        if (ratings.isEmpty()) {
-            return true;
-        }
-
-        try {
-            // 1. 批量保存contest_rating记录
-            boolean saveResult = this.saveBatch(ratings);
-            if (!saveResult) {
-                log.error("保存contest_rating记录失败");
-                return false;
-            }
-
-            // 2. 更新user_rating表和user_rating_history表
-            for (ContestRating rating : ratings) {
-                Long userId = rating.getUserId();
-                Integer newRating = rating.getNewRating();
-
-                // 更新user_rating表（包括当前积分、最高积分、参赛次数）
-                boolean updateUserRating = userRatingService.updateUserRating(userId, newRating, rating.getContestId());
-                if (!updateUserRating) {
-                    log.error("更新user_rating失败: userId={}, newRating={}, contestId={}", userId, newRating, rating.getContestId());
-                    throw new RuntimeException("更新用户积分失败");
-                }
-
-                // 添加积分历史记录
-                boolean addHistory = userRatingHistoryService.addRatingHistory(
-                        userId,
-                        rating.getContestId(),
-                        rating.getOldRating(),
-                        rating.getNewRating(),
-                        ContestConstant.RATING_CHANGE_REASON_CONTEST + ": " + contestService.getById(rating.getContestId()).getTitle()
-                        + " (排名: " + rating.getRank() + ")"
-                );
-                if (!addHistory) {
-                    log.error("添加积分历史失败: userId={}, contestId={}", userId, rating.getContestId());
-                    throw new RuntimeException("添加积分历史失败");
-                }
-            }
-
-            log.info("批量更新积分成功，更新了{}条记录", ratings.size());
-            return true;
-        } catch (Exception e) {
-            log.error("批量更新积分失败", e);
-            throw e; // 让事务回滚
-        }
+        if (ratings == null || ratings.isEmpty()) return true;
+        for (Long id : ratings.stream().map(ContestRating::getContestId).distinct().toList()) recalculateRating(id);
+        return true;
     }
 
     @Override
@@ -180,23 +143,122 @@ public class ContestRatingServiceImpl extends ServiceImpl<ContestRatingMapper, C
     @Override
     @Transactional
     public boolean recalculateRating(Long contestId) {
-        try {
-            // 先删除该比赛的所有积分记录（包括逻辑删除的）
-            baseMapper.delete(new QueryWrapper<ContestRating>()
-                    .eq("contestId", contestId));
-
-            // 重新计算积分
-            List<ContestRating> ratings = calculateRating(contestId);
-
-            // 检查是否有重复数据并去重
-            ratings = deduplicateRatings(ratings);
-
-            // 批量保存新的积分记录
-            return batchUpdateRating(ratings);
-        } catch (Exception e) {
-            log.error("重新计算比赛积分失败: contestId={}", contestId, e);
-            return false;
+        // A common lock and chronological replay keep automatic and manual settlement identical.
+        List<Contest> contests = baseMapper.selectTimelineContests();
+        Contest target = contests.stream().filter(c -> contestId.equals(c.getId())).findFirst().orElse(null);
+        com.sjdddd.sojbackend.exception.ThrowUtils.throwIf(target == null,
+            com.sjdddd.sojbackend.common.ErrorCode.OPERATION_ERROR, "比赛尚未结束");
+        final Date requestedEnd = target.getEndTime();
+        for (Contest c : contests) {
+            if(c.getEndTime().after(requestedEnd)) break;
+            if(!Integer.valueOf(1).equals(c.getIsDelete()) && !Integer.valueOf(1).equals(c.getRatingSettled())) {
+                target=c;
+                break;
+            }
         }
+        final Long replayFrom=target.getId();
+        var affectedIds=contests.subList(contests.indexOf(target),contests.size()).stream().map(Contest::getId).toList();
+        com.sjdddd.sojbackend.exception.ThrowUtils.throwIf(submissionService.count(
+            new QueryWrapper<com.sjdddd.sojbackend.model.entity.ContestSubmission>().in("contestId",affectedIds)
+                .eq("isVirtual",0).in("status",0,1))>0, com.sjdddd.sojbackend.common.ErrorCode.OPERATION_ERROR,
+            "请等待本次重算涉及的正式提交全部判题完成");
+        com.sjdddd.sojbackend.exception.ThrowUtils.throwIf(contests.subList(contests.indexOf(target),contests.size()).stream()
+            .anyMatch(c -> !Integer.valueOf(1).equals(c.getIsDelete()) && Integer.valueOf(1).equals(c.getType())
+                && (Integer.valueOf(1).equals(c.getRevealStatus()) || Integer.valueOf(2).equals(c.getRevealStatus()))),
+            com.sjdddd.sojbackend.common.ErrorCode.OPERATION_ERROR, "请先完成本次重算涉及比赛的滚榜");
+        var stored = baseMapper.selectIncludingDeleted();
+        var existing = stored.stream().collect(Collectors.toMap(r -> r.getContestId()+":"+r.getUserId(), r->r, (a,b)->a));
+        Map<Long,Integer> current = new java.util.HashMap<>();
+        Map<Long,Integer> maximum = new java.util.HashMap<>();
+        Map<Long,Integer> counts = new java.util.HashMap<>();
+        Map<Long,Date> last = new java.util.HashMap<>();
+        Map<Long,Contest> contestMap = contests.stream().collect(Collectors.toMap(Contest::getId,c->c));
+        // Preserve each user's actual pre-history baseline, including imported ratings.
+        for (Contest c : contests) for (ContestRating rating : stored) if(c.getId().equals(rating.getContestId()))
+            current.putIfAbsent(rating.getUserId(), rating.getOldRating());
+        for (var user : userRatingService.list()) current.putIfAbsent(user.getUserId(),user.getCurrentRating());
+        Map<Long,Date> baselineTime = new java.util.HashMap<>();
+        for (Contest c : contests) for (ContestRating rating : stored) if(c.getId().equals(rating.getContestId()))
+            baselineTime.putIfAbsent(rating.getUserId(),c.getEndTime());
+        maximum.putAll(current);
+        var adjustments = userRatingHistoryService.list(new QueryWrapper<com.sjdddd.sojbackend.model.entity.UserRatingHistory>()
+            .isNull("contestId").orderByAsc("createTime", "id"));
+        for(var adjustment:adjustments) if(!baselineTime.containsKey(adjustment.getUserId())) {
+            current.put(adjustment.getUserId(),adjustment.getOldRating());
+            baselineTime.put(adjustment.getUserId(),adjustment.getCreateTime());
+        }
+        maximum.putAll(current);
+        int adjustmentIndex=0;
+        boolean replay=false;
+        for (Contest c : contests) {
+            if(c.getId().equals(replayFrom)) replay=true;
+            while(adjustmentIndex<adjustments.size() && !adjustments.get(adjustmentIndex).getCreateTime().after(c.getEndTime())) {
+                var adjustment=adjustments.get(adjustmentIndex++);
+                // Baseline of the first contest already contains preceding manual changes.
+                if (!adjustment.getCreateTime().before(baselineTime.getOrDefault(adjustment.getUserId(),new Date(0)))) {
+                    current.merge(adjustment.getUserId(),adjustment.getRatingChange(),Integer::sum);
+                    maximum.merge(adjustment.getUserId(),current.get(adjustment.getUserId()),Math::max);
+                }
+            }
+            if (Integer.valueOf(1).equals(c.getIsDelete())) {
+                for (ContestRating rating : stored) if(c.getId().equals(rating.getContestId()) && !Integer.valueOf(1).equals(rating.getIsDelete())) {
+                    // A deleted contest retains its published contribution to the rating ledger.
+                    int before=current.getOrDefault(rating.getUserId(),rating.getOldRating());
+                    int after=Math.max(0,before+rating.getRatingChange());
+                    current.put(rating.getUserId(),after);maximum.merge(rating.getUserId(),after,Math::max);
+                    counts.merge(rating.getUserId(),1,Integer::sum);last.put(rating.getUserId(),c.getEndTime());
+                }
+                continue;
+            }
+            if(replay) contestRankingService.updateAllRankings(c.getId());
+            List<ContestRanking> rankings=contestRankingService.list(new QueryWrapper<ContestRanking>()
+                .eq("contestId",c.getId()).eq("isVirtual",0).orderByAsc("`rank`"));
+            for(ContestRanking rank:rankings) {
+                String key=c.getId()+":"+rank.getUserId();
+                ContestRating old=existing.get(key);
+                ContestRating rating;
+                if(!replay && old!=null && !Integer.valueOf(1).equals(old.getIsDelete())) rating=old;
+                else if(!replay) continue;
+                else {
+                    int before=current.getOrDefault(rank.getUserId(),INITIAL_RATING);
+                    int after=Math.max(0,before+calculateELORatingChange(before,rank.getRank(),rankings.size()));
+                    rating=new ContestRating();rating.setIsDelete(0);rating.setContestId(c.getId());rating.setUserId(rank.getUserId());
+                    rating.setOldRating(before);rating.setNewRating(after);rating.setRatingChange(after-before);
+                    rating.setRank(rank.getRank());rating.setPerformance(rank.getTotalScore());
+                    if(old==null) com.sjdddd.sojbackend.exception.ThrowUtils.throwIf(!save(rating),com.sjdddd.sojbackend.common.ErrorCode.OPERATION_ERROR,"保存积分失败");
+                    else {rating.setId(old.getId());com.sjdddd.sojbackend.exception.ThrowUtils.throwIf(baseMapper.restore(rating)!=1,com.sjdddd.sojbackend.common.ErrorCode.OPERATION_ERROR,"更新积分失败");}
+                    var history=historyMapper.selectIncludingDeleted(c.getId(),rank.getUserId());
+                    if(history==null)history=new com.sjdddd.sojbackend.model.entity.UserRatingHistory();
+                    history.setContestId(c.getId());history.setUserId(rank.getUserId());history.setOldRating(before);
+                    history.setNewRating(after);history.setRatingChange(after-before);
+                    history.setReason(ContestConstant.RATING_CHANGE_REASON_CONTEST+": "+c.getTitle()+" (排名: "+rank.getRank()+")");
+                    boolean written = history.getId()==null ? userRatingHistoryService.save(history) : historyMapper.restore(history)==1;
+                    com.sjdddd.sojbackend.exception.ThrowUtils.throwIf(!written,com.sjdddd.sojbackend.common.ErrorCode.OPERATION_ERROR,"保存积分历史失败");
+                }
+                current.put(rank.getUserId(),rating.getNewRating());maximum.merge(rank.getUserId(),rating.getNewRating(),Math::max);
+                counts.merge(rank.getUserId(),1,Integer::sum);last.put(rank.getUserId(),c.getEndTime());
+            }
+            if(replay) com.sjdddd.sojbackend.exception.ThrowUtils.throwIf(!contestService.update(
+                new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<Contest>()
+                    .eq("id",c.getId()).set("ratingSettled",1)),
+                com.sjdddd.sojbackend.common.ErrorCode.OPERATION_ERROR, "保存比赛积分结算状态失败");
+        }
+        while(adjustmentIndex<adjustments.size()) {
+            var adjustment=adjustments.get(adjustmentIndex++);
+            if (!adjustment.getCreateTime().before(baselineTime.getOrDefault(adjustment.getUserId(),new Date(0)))) {
+                current.merge(adjustment.getUserId(),adjustment.getRatingChange(),Integer::sum);
+                maximum.merge(adjustment.getUserId(),current.get(adjustment.getUserId()),Math::max);
+            }
+        }
+        for(Long userId:last.keySet()) {
+            UserRating user=userRatingService.getUserRating(userId);
+            if(user==null)user=userRatingService.initUserRating(userId);
+            user.setCurrentRating(current.get(userId));user.setMaxRating(Math.max(maximum.get(userId),current.get(userId)));
+            user.setContestCount(counts.get(userId));user.setLastContestTime(last.get(userId));
+            com.sjdddd.sojbackend.exception.ThrowUtils.throwIf(!userRatingService.updateById(user),
+                com.sjdddd.sojbackend.common.ErrorCode.OPERATION_ERROR, "保存用户积分失败");
+        }
+        return true;
     }
 
     /**
@@ -227,6 +289,7 @@ public class ContestRatingServiceImpl extends ServiceImpl<ContestRatingMapper, C
      * 基于期望表现vs实际表现来计算积分变化
      */
     private int calculateELORatingChange(int currentRating, int rank, int totalParticipants) {
+        if(totalParticipants <= 0 || rank <= 0) return 0;
         // 计算期望得分（基于当前积分vs平均积分1500）
         double expectedScore = 1.0 / (1.0 + Math.pow(ELO_BASE, (INITIAL_RATING - currentRating) / ELO_DIVISOR));
 

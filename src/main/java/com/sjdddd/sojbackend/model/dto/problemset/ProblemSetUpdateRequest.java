@@ -21,5 +21,8 @@ public class ProblemSetUpdateRequest implements Serializable {
     private Integer isOfficial;
     /** 题目id列表（可选） */
     private List<Long> questionIdList;
+    /** Membership delta; mutually exclusive with full replacement above. */
+    private List<Long> addQuestionIds;
+    private List<Long> removeQuestionIds;
     private static final long serialVersionUID = 1L;
 }

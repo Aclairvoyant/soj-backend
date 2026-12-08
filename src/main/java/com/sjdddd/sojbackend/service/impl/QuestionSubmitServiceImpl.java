@@ -3,7 +3,7 @@ package com.sjdddd.sojbackend.service.impl;
 import cn.hutool.json.JSONUtil;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
 import com.sjdddd.sojbackend.common.BaseResponse;
 import com.sjdddd.sojbackend.common.ErrorCode;
 import com.sjdddd.sojbackend.constant.CommonConstant;
@@ -36,12 +36,14 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.ObjectUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
-import org.springframework.beans.BeanUtils;
+import com.sjdddd.sojbackend.service.PracticeQuestions;
+import java.util.Map;
+import java.util.Locale;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 
-import javax.annotation.Resource;
+import jakarta.annotation.Resource;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
@@ -63,6 +65,10 @@ public class QuestionSubmitServiceImpl extends ServiceImpl<QuestionSubmitMapper,
 
     @Value("${codesandbox.type:example}")
     private String type;
+
+    @Value("${distributed.judge.enabled:false}")
+    private boolean distributedJudgeEnabled;
+    @Resource private com.sjdddd.sojbackend.judge.JudgeTaskLifecycle taskLifecycle;
 
     @Resource
     private QuestionService questionService;
@@ -99,7 +105,7 @@ public class QuestionSubmitServiceImpl extends ServiceImpl<QuestionSubmitMapper,
         }
 
         // 判断实体是否存在，根据类别获取实体
-        Question question = questionService.getById(questionId);
+        Question question = questionService.getOne(PracticeQuestions.scope(new QueryWrapper<Question>()).eq("id", questionId));
         if (question == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND_ERROR);
         }
@@ -122,15 +128,21 @@ public class QuestionSubmitServiceImpl extends ServiceImpl<QuestionSubmitMapper,
         Long questionSubmitId = questionSubmit.getId();
 
         // 更新题目提交次数
-        Integer submitNum = question.getSubmitNum();
-        question.setSubmitNum(submitNum + 1);
-        questionService.updateById(question);
+        questionService.update(new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<Question>()
+                .eq("id",questionId).setSql("submitNum = IFNULL(submitNum, 0) + 1"));
+        taskLifecycle.enqueue(questionSubmitId, language, false);
 
         // 执行判题服务
 //        CompletableFuture.runAsync(() -> judgeService.doJudge(questionSubmitId));
 
         // 生产者发送消息
-        codeMqProducer.sendMessage(CODE_EXCHANGE_NAME, CODE_ROUTING_KEY, String.valueOf(questionSubmitId));
+        try {codeMqProducer.sendMessage(CODE_EXCHANGE_NAME, CODE_ROUTING_KEY, String.valueOf(questionSubmitId));}
+        catch (RuntimeException e) {
+            this.update(new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<QuestionSubmit>().eq("id",questionSubmitId)
+                    .set("status",3).set("judgeInfo","{\"message\":\"System Error\"}"));
+            taskLifecycle.failQueued(questionSubmitId, "判题消息发布失败");
+            throw e;
+        }
 
         // ========== 新增：发送代码分析消息到推荐服务 ==========
         QuestionSubmitAnalysisRequest analysisMessage = new QuestionSubmitAnalysisRequest(
@@ -141,11 +153,11 @@ public class QuestionSubmitServiceImpl extends ServiceImpl<QuestionSubmitMapper,
                 questionSubmitAddRequest.getLanguage()
         );
 
-        rabbitTemplate.convertAndSend(
+        try { rabbitTemplate.convertAndSend(
                 "recommendExchange",  // 推荐服务交换机名称
                 "analysis.task",
                 analysisMessage
-        );
+        ); } catch (Exception e) {log.warn("代码分析消息投递失败: {}",questionSubmitId,e);}
 
         return questionSubmitId;
     }
@@ -164,6 +176,7 @@ public class QuestionSubmitServiceImpl extends ServiceImpl<QuestionSubmitMapper,
     @Override
     public QueryWrapper<QuestionSubmit> getQueryWrapper(QuestionSubmitQueryRequest questionSubmitQueryRequest) {
         QueryWrapper<QuestionSubmit> queryWrapper = new QueryWrapper<>();
+        queryWrapper.inSql("questionId", PracticeQuestions.IDS);
         if (questionSubmitQueryRequest == null) {
             return queryWrapper;
         }
@@ -174,18 +187,22 @@ public class QuestionSubmitServiceImpl extends ServiceImpl<QuestionSubmitMapper,
         Long userId = questionSubmitQueryRequest.getUserId();
 
         // 拼接查询语句
-        queryWrapper.like(StringUtils.isNotBlank(language), "language", language);
-        queryWrapper.like(ObjectUtils.isNotEmpty(userId), "userId", userId);
-        queryWrapper.like(ObjectUtils.isNotEmpty(questionId), "questionId", questionId);
-        queryWrapper.like(QuestionSubmitStatusEnum.getEnumByValue(status) != null, "status", status);
-
-        // 过滤比赛题目提交记录：只查询普通题目的提交记录
-        queryWrapper.exists("SELECT 1 FROM question q WHERE q.id = question_submit.questionId AND (q.contestOnly = 0 OR q.contestOnly IS NULL)");
+        if (StringUtils.isNotBlank(language)) {
+            queryWrapper.eq("language", language.trim().toLowerCase(Locale.ROOT));
+        }
+        queryWrapper.eq(userId != null, "userId", userId);
+        queryWrapper.eq(questionId != null, "questionId", questionId);
+        queryWrapper.eq(questionSubmitQueryRequest.getId() != null, "id", questionSubmitQueryRequest.getId());
+        if (StringUtils.isNotBlank(questionSubmitQueryRequest.getQuestionTitle())) {
+            queryWrapper.apply("questionId IN (SELECT id FROM question WHERE title LIKE {0})",
+                    "%" + questionSubmitQueryRequest.getQuestionTitle().trim() + "%");
+        }
+        queryWrapper.eq(status != null, "status", status);
 
         String sortField = questionSubmitQueryRequest.getSortField();
         String sortOrder = questionSubmitQueryRequest.getSortOrder();
 
-        queryWrapper.orderBy(SqlUtils.validSortField(sortField), sortOrder.equals(CommonConstant.SORT_ORDER_ASC),
+        queryWrapper.orderBy(SqlUtils.validSortField(sortField), CommonConstant.SORT_ORDER_ASC.equals(sortOrder),
                 sortField);
         return queryWrapper;
     }
@@ -207,51 +224,34 @@ public class QuestionSubmitServiceImpl extends ServiceImpl<QuestionSubmitMapper,
 
     @Override
     public Page<QuestionSubmitVO> getQuestionSubmitVOPage(Page<QuestionSubmit> questionSubmitPage, User loginUser) {
-//        List<QuestionSubmit> questionSubmitList = questionSubmitPage.getRecords();
-//        Page<QuestionSubmitVO> questionSubmitVOPage = new Page<>(questionSubmitPage.getCurrent(), questionSubmitPage.getSize(), questionSubmitPage.getTotal());
-//        if (CollectionUtils.isEmpty(questionSubmitList)) {
-//            return questionSubmitVOPage;
-//        }
-//        List<QuestionSubmitVO> questionSubmitVOList = questionSubmitList.stream()
-//                .map(questionSubmit -> getQuestionSubmitVO(questionSubmit, loginUser))
-//                .collect(Collectors.toList());
-//        questionSubmitVOPage.setRecords(questionSubmitVOList);
-//        return questionSubmitVOPage;
-        List<QuestionSubmit> questionSubmitList = questionSubmitPage.getRecords();
-        Page<QuestionSubmitVO> questionSubmitVOPage = new Page<>(questionSubmitPage.getCurrent(), questionSubmitPage.getSize(), questionSubmitPage.getTotal());
-//        if (CollectionUtils.isEmpty(questionSubmitList)) {
-//            return questionSubmitVOPage;
-//        }
-        UserVO userVO = new UserVO();
-        BeanUtils.copyProperties(loginUser, userVO);
-        List<QuestionSubmitVO> questionSubmitVOList = questionSubmitList.stream()
-                .map(m -> {
-                    QuestionSubmitVO questionSubmitVO = getQuestionSubmitVO(m, loginUser);
-                    questionSubmitVO.setUserVO(userVO);
-                    String judgeInfo = m.getJudgeInfo();
-                    JudgeInfo bean = JSONUtil.toBean(judgeInfo, JudgeInfo.class);
-
-                    //获取判题信息，设置到对象中去
-                    Long questionId = m.getQuestionId();
-                    Question question = questionService.getById(questionId);
-                    QuestionVO questionSubmitVO1 = new QuestionVO();
-                    BeanUtils.copyProperties(question, questionSubmitVO1);
-                    QuestionVO questionVO = questionSubmitVO1.objToVo(question);
-                    questionSubmitVO.setQuestionVO(questionVO);
-                    return questionSubmitVO;
-                }).collect(Collectors.toList());
-        questionSubmitVOPage.setRecords(questionSubmitVOList);
-        return questionSubmitVOPage;
+        Page<QuestionSubmitVO> result = new Page<>(questionSubmitPage.getCurrent(), questionSubmitPage.getSize(), questionSubmitPage.getTotal());
+        List<QuestionSubmit> rows = questionSubmitPage.getRecords();
+        if (rows.isEmpty()) return result;
+        Map<Long, User> authors = userService.listByIds(rows.stream().map(QuestionSubmit::getUserId).collect(Collectors.toSet()))
+                .stream().collect(Collectors.toMap(User::getId, u -> u));
+        Map<Long, Question> questions = questionService.list(PracticeQuestions.scope(new QueryWrapper<Question>())
+                        .in("id", rows.stream().map(QuestionSubmit::getQuestionId).collect(Collectors.toSet())))
+                .stream().collect(Collectors.toMap(Question::getId, q -> q));
+        result.setRecords(rows.stream().map(row -> {
+            QuestionSubmitVO vo = getQuestionSubmitVO(row, loginUser);
+            vo.setUserVO(userService.getUserVO(authors.get(row.getUserId())));
+            vo.setQuestionVO(QuestionVO.objToVo(questions.get(row.getQuestionId())));
+            return vo;
+        }).toList());
+        return result;
     }
 
     @Override
     public QuestionRunResultVO runQuestionSubmit(QuestionRunRequest questionRunRequest, User loginUser) {
+        if (questionRunRequest == null || StringUtils.isBlank(questionRunRequest.getCode()) ||
+                QuestionSubmitLanguageEnum.getEnumByValue(questionRunRequest.getLanguage()) == null)
+            throw new BusinessException(ErrorCode.PARAMS_ERROR,"代码或语言不合法");
         String code = questionRunRequest.getCode();
         String language = questionRunRequest.getLanguage();
         List<String> inputList = Collections.singletonList(questionRunRequest.getInput());
         List<String> outputList = Collections.singletonList(questionRunRequest.getOutput());
 
-        CodeSandBox codeSandbox = CodeSandBoxFactory.newInstance(type);
+        CodeSandBox codeSandbox = CodeSandBoxFactory.newInstance(distributedJudgeEnabled ? ("distributed-pure".equals(type) ? type : "distributed") : type);
         ExecuteCodeRequest executeCodeRequest = ExecuteCodeRequest.builder()
                 .code(code)
                 .language(language)
@@ -261,12 +261,12 @@ public class QuestionSubmitServiceImpl extends ServiceImpl<QuestionSubmitMapper,
 
         List<String> output = null;
         QuestionRunResultVO questionRunResultVO = new QuestionRunResultVO();
-        if (Objects.equals(response.getMessage(), JudgeInfoMessageEnum.ACCEPTED.getText())) {
-            output = Collections.singletonList(response.getOutputList().get(0));
+        if (response != null && QuestionSubmitStatusEnum.SUCCESS.getValue().equals(response.getStatus())) {
+            output = response.getOutputList() == null ? Collections.emptyList() : response.getOutputList();
             questionRunResultVO.setMessage(JudgeInfoMessageEnum.SUCCESS.getText());
             questionRunResultVO.setOutput(JSONUtil.toJsonStr(output));
         } else {
-            questionRunResultVO.setMessage(response.getMessage());
+            questionRunResultVO.setMessage(response == null ? "沙箱返回空结果" : response.getMessage());
         }
 
         return questionRunResultVO;

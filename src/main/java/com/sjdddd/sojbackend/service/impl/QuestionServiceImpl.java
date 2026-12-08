@@ -3,7 +3,7 @@ package com.sjdddd.sojbackend.service.impl;
 import com.baomidou.mybatisplus.core.conditions.Wrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
 import com.sjdddd.sojbackend.common.ErrorCode;
 import com.sjdddd.sojbackend.constant.CommonConstant;
 import com.sjdddd.sojbackend.exception.BusinessException;
@@ -20,14 +20,14 @@ import com.sjdddd.sojbackend.service.QuestionService;
 import com.sjdddd.sojbackend.service.QuestionSubmitService;
 import com.sjdddd.sojbackend.service.UserService;
 import com.sjdddd.sojbackend.utils.SqlUtils;
-import org.apache.commons.collections4.CollectionUtils;
+import com.baomidou.mybatisplus.core.toolkit.CollectionUtils;
 import org.apache.commons.lang3.ObjectUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 
-import javax.annotation.Resource;
-import javax.servlet.http.HttpServletRequest;
+import jakarta.annotation.Resource;
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -83,6 +83,9 @@ public class QuestionServiceImpl extends ServiceImpl<QuestionMapper, Question> i
         }
         if (StringUtils.isNotBlank(judgeCase) && judgeCase.length() > 8192) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "用例过长");
+        }
+        if (add || judgeCase != null) {
+            com.sjdddd.sojbackend.judge.JudgeCases.parse(judgeCase, ErrorCode.PARAMS_ERROR);
         }
         if (StringUtils.isNotBlank(judgeConfig) && judgeConfig.length() > 8192) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "配置过长");
@@ -181,13 +184,9 @@ public class QuestionServiceImpl extends ServiceImpl<QuestionMapper, Question> i
     }
 
     /**
-     * 带缓存的分页查询业务方法
+     * 分页查询题目 VO（已移除原基于 wrapper.hashCode() 零命中且无界膨胀的错误 @Cacheable）
      */
     @Override
-    @Cacheable(
-            cacheNames = "questionsPage",
-            key = "#current + ':' + #size + ':' + #wrapper.hashCode()"
-    )
     public Page<QuestionVO> getQuestionVOPage(long current,
                                               long size,
                                               Wrapper<Question> wrapper,
@@ -201,7 +200,7 @@ public class QuestionServiceImpl extends ServiceImpl<QuestionMapper, Question> i
     @Override
     public List<Question> getByTitleOrContent(String titleOrContent) {
         QueryWrapper<Question> queryWrapper = new QueryWrapper<>();
-        queryWrapper.like("title", titleOrContent).or().like("content", titleOrContent);
+        queryWrapper.and(w -> w.like("title", titleOrContent).or().like("content", titleOrContent));
         return baseMapper.selectList(queryWrapper);
     }
 

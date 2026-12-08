@@ -1,24 +1,17 @@
 package com.sjdddd.sojbackend.model.vo;
 
-import com.google.gson.Gson;
-import com.google.gson.reflect.TypeToken;
 import com.sjdddd.sojbackend.model.entity.Announcement;
 import lombok.Data;
 import org.springframework.beans.BeanUtils;
 
 import java.io.Serializable;
 import java.util.Date;
-import java.util.List;
 
 /**
  * 通知视图
- *
-
  */
 @Data
 public class AnnouncementVO implements Serializable {
-
-    private final static Gson GSON = new Gson();
 
     /**
      * id

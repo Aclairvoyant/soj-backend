@@ -27,6 +27,8 @@ public enum MessageType {
     PRIVATE_MESSAGE("PRIVATE_MESSAGE", "私信", MessageCategory.SYSTEM, 2),
     
     // ========== 比赛相关类消息 ==========
+    CONTEST_ANNOUNCEMENT("CONTEST_ANNOUNCEMENT", "比赛公告", MessageCategory.CONTEST, 2),
+    PROBLEM_UPDATE_NOTICE("PROBLEM_UPDATE_NOTICE", "题目更新通知", MessageCategory.JUDGE, 2),
     CONTEST_REGISTRATION_SUCCESS("CONTEST_REGISTRATION_SUCCESS", "比赛报名成功", MessageCategory.CONTEST, 2),
     CONTEST_START_REMINDER("CONTEST_START_REMINDER", "比赛开始提醒", MessageCategory.CONTEST, 3),
     CONTEST_END_REMINDER("CONTEST_END_REMINDER", "比赛结束提醒", MessageCategory.CONTEST, 3),

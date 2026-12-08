@@ -80,6 +80,11 @@ public class WebSocketServiceImpl implements WebSocketService {
     }
 
     @Override
+    public java.util.Set<Long> getOnlineContestUsers(Long contestId) {
+        return ContestWebSocketHandler.getOnlineContestUsers(contestId);
+    }
+
+    @Override
     public long getContestConnectionCount(Long contestId) {
         return ContestWebSocketHandler.getContestConnectionCount(contestId);
     }

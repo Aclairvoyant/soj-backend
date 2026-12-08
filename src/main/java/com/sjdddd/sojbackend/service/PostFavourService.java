@@ -3,7 +3,7 @@ package com.sjdddd.sojbackend.service;
 import com.baomidou.mybatisplus.core.conditions.Wrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.baomidou.mybatisplus.extension.service.IService;
+import com.baomidou.mybatisplus.spring.service.IService;
 import com.sjdddd.sojbackend.model.entity.Post;
 import com.sjdddd.sojbackend.model.entity.PostFavour;
 import com.sjdddd.sojbackend.model.entity.User;

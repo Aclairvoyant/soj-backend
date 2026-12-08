@@ -1,7 +1,7 @@
 package com.sjdddd.sojbackend.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
-import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
 import com.sjdddd.sojbackend.mapper.UserCheckinMapper;
 import com.sjdddd.sojbackend.model.entity.UserCheckin;
 import com.sjdddd.sojbackend.service.UserCheckinService;
@@ -34,11 +34,14 @@ public class UserCheckinServiceImpl extends ServiceImpl<UserCheckinMapper, UserC
 
     @Override
     public boolean doCheckin(Long userId) {
-        if (checkTodayChecked(userId)) return false;
         UserCheckin checkin = new UserCheckin();
         checkin.setUserId(userId);
         checkin.setCheckinDate(new Date());
         checkin.setCreateTime(new Date());
-        return this.save(checkin);
+        try {
+            return save(checkin);
+        } catch (org.springframework.dao.DuplicateKeyException alreadyCheckedIn) {
+            return false;
+        }
     }
-} 
+}

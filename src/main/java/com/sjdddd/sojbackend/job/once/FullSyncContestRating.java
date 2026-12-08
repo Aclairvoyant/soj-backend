@@ -9,7 +9,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.stereotype.Component;
 
-import javax.annotation.Resource;
+import jakarta.annotation.Resource;
 import java.util.List;
 
 /**
@@ -25,21 +25,27 @@ public class FullSyncContestRating implements CommandLineRunner {
     @Resource
     private ContestRatingService contestRatingService;
 
+    @org.springframework.beans.factory.annotation.Value("${contest.rating.sync-on-startup:false}")
+    private boolean syncOnStartup;
+
     @Override
     public void run(String... args) throws Exception {
+        if (!syncOnStartup) return;
+        manualFullSync();
+    }
+
+    public void manualFullSync() {
         log.info("开始全量同步比赛积分数据");
 
         try {
             // 查询所有已结束的比赛
             QueryWrapper<Contest> queryWrapper = new QueryWrapper<>();
             queryWrapper.eq("status", ContestConstant.STATUS_ENDED)
-                    .eq("isDelete", 0);
+                    .eq("isDelete", 0).orderByAsc("endTime", "id");
 
             List<Contest> contests = contestService.list(queryWrapper);
 
-            for (Contest contest : contests) {
-                syncContestRating(contest.getId());
-            }
+            if (!contests.isEmpty()) syncContestRating(contests.get(0).getId());
 
             log.info("全量同步比赛积分数据完成，共同步{}个比赛", contests.size());
 
@@ -52,24 +58,9 @@ public class FullSyncContestRating implements CommandLineRunner {
      * 同步指定比赛的积分数据
      */
     private void syncContestRating(Long contestId) {
-        try {
-            contestRatingService.recalculateRating(contestId);
-
-            log.info("比赛积分同步完成: contestId={}", contestId);
-
-        } catch (Exception e) {
-            log.error("同步比赛积分失败: contestId={}", contestId, e);
-        }
+        com.sjdddd.sojbackend.exception.ThrowUtils.throwIf(!contestRatingService.recalculateRating(contestId),
+            com.sjdddd.sojbackend.common.ErrorCode.OPERATION_ERROR, "同步比赛积分失败");
+        log.info("比赛积分同步完成: contestId={}", contestId);
     }
 
-    /**
-     * 手动触发全量同步的方法
-     */
-    public void manualFullSync() {
-        try {
-            run();
-        } catch (Exception e) {
-            log.error("手动触发全量同步失败", e);
-        }
-    }
 }

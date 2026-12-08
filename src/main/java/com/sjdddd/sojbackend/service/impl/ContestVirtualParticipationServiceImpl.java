@@ -1,7 +1,7 @@
 package com.sjdddd.sojbackend.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
-import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
 import com.sjdddd.sojbackend.common.ErrorCode;
 import com.sjdddd.sojbackend.constant.ContestConstant;
 import com.sjdddd.sojbackend.exception.BusinessException;
@@ -23,7 +23,7 @@ import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import javax.annotation.Resource;
+import jakarta.annotation.Resource;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
@@ -51,11 +51,15 @@ public class ContestVirtualParticipationServiceImpl extends ServiceImpl<ContestV
     @Override
     @Transactional
     public Long startVirtualParticipation(Long contestId, Long userId) {
+        return startVirtualParticipation(contestId,userId,null);
+    }
+    @Override @Transactional
+    public Long startVirtualParticipation(Long contestId, Long userId, Integer requestedDuration) {
         // 1. 参数校验
         ThrowUtils.throwIf(contestId == null || userId == null, ErrorCode.PARAMS_ERROR);
 
         // 2. 检查比赛是否存在
-        Contest contest = contestService.getById(contestId);
+        Contest contest = contestService.getOne(new QueryWrapper<Contest>().eq("id", contestId).last("FOR UPDATE"));
         ThrowUtils.throwIf(contest == null, ErrorCode.NOT_FOUND_ERROR, "比赛不存在");
 
         // 3. 检查是否支持虚拟参赛
@@ -86,28 +90,23 @@ public class ContestVirtualParticipationServiceImpl extends ServiceImpl<ContestV
         long durationMillis = contest.getEndTime().getTime() - contest.getStartTime().getTime();
         int durationMinutes = (int) (durationMillis / 60000);
 
+        if (requestedDuration != null) {
+            ThrowUtils.throwIf(requestedDuration <= 0 || requestedDuration > durationMinutes, ErrorCode.PARAMS_ERROR, "虚拟参赛时长超出比赛时长");
+            durationMinutes = requestedDuration; durationMillis = durationMinutes * 60000L;
+        }
         // 8. 创建虚拟参赛记录
         ContestVirtualParticipation virtualParticipation = new ContestVirtualParticipation();
         virtualParticipation.setContestId(contestId);
         virtualParticipation.setUserId(userId);
         virtualParticipation.setStartTime(now);
+        virtualParticipation.setDuration(durationMinutes);
+        virtualParticipation.setEndTime(new Date(now.getTime() + durationMillis));
         virtualParticipation.setStatus(ContestConstant.VIRTUAL_STATUS_RUNNING);
 
         boolean saveResult = this.save(virtualParticipation);
         ThrowUtils.throwIf(!saveResult, ErrorCode.OPERATION_ERROR, "开始虚拟参赛失败");
 
-        // 10. 创建虚拟排名记录
-        ContestRanking virtualRanking = new ContestRanking();
-        virtualRanking.setContestId(contestId);
-        virtualRanking.setUserId(userId);
-        virtualRanking.setIsVirtual(1);
-        virtualRanking.setVirtualParticipationId(virtualParticipation.getId());
-        virtualRanking.setTotalScore(0);
-        virtualRanking.setTotalTime(0);
-        virtualRanking.setSolvedCount(0);
-
-        boolean saveRanking = contestRankingService.save(virtualRanking);
-        ThrowUtils.throwIf(!saveRanking, ErrorCode.OPERATION_ERROR, "创建虚拟排名失败");
+        contestRankingService.updateAllRankings(contestId);
 
         log.info("用户 {} 开始虚拟参赛，比赛ID: {}", userId, contestId);
         return virtualParticipation.getId();
@@ -129,16 +128,13 @@ public class ContestVirtualParticipationServiceImpl extends ServiceImpl<ContestV
 
         // 4. 更新虚拟参赛状态
         virtualParticipation.setStatus(ContestConstant.VIRTUAL_STATUS_ENDED);
+        if (virtualParticipation.getEndTime() == null || new Date().before(virtualParticipation.getEndTime()))
+            virtualParticipation.setEndTime(new Date());
 
         boolean updateResult = this.updateById(virtualParticipation);
         ThrowUtils.throwIf(!updateResult, ErrorCode.OPERATION_ERROR, "结束虚拟参赛失败");
 
-        // 5. 计算最终排名
-        try {
-            contestRankingService.calculateVirtualRanking(contestId, userId);
-        } catch (Exception e) {
-            log.error("计算虚拟排名失败", e);
-        }
+        contestRankingService.updateAllRankings(contestId);
 
         log.info("用户 {} 结束虚拟参赛，比赛ID: {}", userId, contestId);
         return true;
@@ -157,8 +153,7 @@ public class ContestVirtualParticipationServiceImpl extends ServiceImpl<ContestV
 
     @Override
     public boolean isVirtualParticipating(Long contestId, Long userId) {
-        ContestVirtualParticipation virtualParticipation = getByContestAndUser(contestId, userId);
-        return virtualParticipation != null && virtualParticipation.getStatus() == ContestConstant.VIRTUAL_STATUS_RUNNING;
+        return isVirtualParticipationValid(contestId, userId, new Date());
     }
 
     @Override
@@ -168,7 +163,12 @@ public class ContestVirtualParticipationServiceImpl extends ServiceImpl<ContestV
             return false;
         }
 
-        return submitTime.after(virtualParticipation.getStartTime());
+        Date end = virtualParticipation.getEndTime();
+        if (end == null && virtualParticipation.getDuration() != null)
+            end = new Date(virtualParticipation.getStartTime().getTime() + virtualParticipation.getDuration() * 60000L);
+        return Integer.valueOf(ContestConstant.VIRTUAL_STATUS_RUNNING).equals(virtualParticipation.getStatus())
+                && submitTime != null && !submitTime.before(virtualParticipation.getStartTime())
+                && end != null && submitTime.before(end);
     }
 
     @Override
@@ -215,7 +215,7 @@ public class ContestVirtualParticipationServiceImpl extends ServiceImpl<ContestV
                     }
                     // 计算结束时间（开始时间 + 比赛时长）
                     Date endTime = new Date(participation.getStartTime().getTime() +
-                            contest.getDuration() * 60 * 1000L);
+                            participation.getDuration() * 60000L);
                     return now.after(endTime);
                 })
                 .collect(Collectors.toList());
@@ -307,7 +307,7 @@ public class ContestVirtualParticipationServiceImpl extends ServiceImpl<ContestV
                 this.updateById(participation);
 
                 // 计算最终排名
-                contestRankingService.calculateVirtualRanking(participation.getContestId(), participation.getUserId());
+                contestRankingService.updateAllRankings(participation.getContestId());
 
                 log.info("自动结束超时虚拟参赛，用户ID: {}, 比赛ID: {}",
                         participation.getUserId(), participation.getContestId());
@@ -361,7 +361,7 @@ public class ContestVirtualParticipationServiceImpl extends ServiceImpl<ContestV
                 // 从比赛获取时长信息
                 if (contest != null && participation.getStartTime() != null) {
                     // 计算结束时间：开始时间 + 比赛时长
-                    long endTime = participation.getStartTime().getTime() + contest.getDuration() * 60 * 1000L;
+                    long endTime = participation.getStartTime().getTime() + participation.getDuration() * 60000L;
                     long remainingTime = endTime - System.currentTimeMillis();
                     vo.setRemainingTime(Math.max(0, remainingTime));
                 }

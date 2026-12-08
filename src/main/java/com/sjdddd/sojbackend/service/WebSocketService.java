@@ -1,6 +1,7 @@
 package com.sjdddd.sojbackend.service;
 
 import java.util.Map;
+import java.util.Set;
 
 /**
  * WebSocket服务
@@ -41,6 +42,9 @@ public interface WebSocketService {
      * 获取连接统计信息
      */
     Map<String, Object> getConnectionStats();
+
+    /** 当前网关上连接该比赛的用户；不含仅连接其他比赛的会话。 */
+    Set<Long> getOnlineContestUsers(Long contestId);
 
     /**
      * 获取指定比赛的连接数

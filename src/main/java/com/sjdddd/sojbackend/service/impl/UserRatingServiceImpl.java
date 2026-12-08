@@ -2,7 +2,7 @@ package com.sjdddd.sojbackend.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
 import com.sjdddd.sojbackend.common.ErrorCode;
 import com.sjdddd.sojbackend.exception.ThrowUtils;
 import com.sjdddd.sojbackend.mapper.UserRatingMapper;
@@ -20,7 +20,7 @@ import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import javax.annotation.Resource;
+import jakarta.annotation.Resource;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -31,6 +31,8 @@ import java.util.stream.Collectors;
 @Slf4j
 public class UserRatingServiceImpl extends ServiceImpl<UserRatingMapper, UserRating>
         implements UserRatingService {
+
+    @Resource @org.springframework.context.annotation.Lazy private com.sjdddd.sojbackend.service.ContestRatingService contestRatingService;
 
     @Resource
     private UserService userService;
@@ -159,60 +161,14 @@ public class UserRatingServiceImpl extends ServiceImpl<UserRatingMapper, UserRat
 
     @Override
     public Map<Long, Integer> calculateRatingChanges(Long contestId) {
-        ThrowUtils.throwIf(contestId == null, ErrorCode.PARAMS_ERROR, "比赛ID不能为空");
-
-        // 获取比赛排名
-        List<ContestRanking> rankings = contestRankingService.calculateRanking(contestId);
-
-        Map<Long, Integer> ratingChanges = new HashMap<>();
-
-        for (int i = 0; i < rankings.size(); i++) {
-            ContestRanking ranking = rankings.get(i);
-            Long userId = ranking.getUserId();
-
-            // 获取用户当前积分
-            UserRating userRating = getUserRating(userId);
-            int currentRating = userRating != null ? userRating.getCurrentRating() : INITIAL_RATING;
-
-            // 简单的积分计算逻辑（可以根据需要调整）
-            int ratingChange = calculateRatingChange(i + 1, rankings.size(), currentRating);
-            int newRating = Math.max(0, currentRating + ratingChange);
-
-            ratingChanges.put(userId, newRating);
-        }
-
-        return ratingChanges;
+        return contestRatingService.calculateRating(contestId).stream().collect(java.util.stream.Collectors.toMap(
+            com.sjdddd.sojbackend.model.entity.ContestRating::getUserId, com.sjdddd.sojbackend.model.entity.ContestRating::getNewRating));
     }
 
     @Override
     @Transactional
     public boolean batchUpdateRatings(Map<Long, Integer> ratingChanges, Long contestId) {
-        ThrowUtils.throwIf(ratingChanges == null || ratingChanges.isEmpty(),
-                ErrorCode.PARAMS_ERROR, "积分变化数据不能为空");
-        ThrowUtils.throwIf(contestId == null, ErrorCode.PARAMS_ERROR, "比赛ID不能为空");
-
-        for (Map.Entry<Long, Integer> entry : ratingChanges.entrySet()) {
-            Long userId = entry.getKey();
-            Integer newRating = entry.getValue();
-
-            // 获取旧积分
-            UserRating userRating = getUserRating(userId);
-            int oldRating = userRating != null ? userRating.getCurrentRating() : INITIAL_RATING;
-
-            // 更新积分
-            updateUserRating(userId, newRating, contestId);
-
-            // 记录积分历史
-            UserRatingHistory history = new UserRatingHistory();
-            history.setUserId(userId);
-            history.setContestId(contestId);
-            history.setOldRating(oldRating);
-            history.setNewRating(newRating);
-            history.setRatingChange(newRating - oldRating);
-            userRatingHistoryService.save(history);
-        }
-
-        return true;
+        return contestRatingService.recalculateRating(contestId);
     }
 
     @Override
@@ -275,16 +231,7 @@ public class UserRatingServiceImpl extends ServiceImpl<UserRatingMapper, UserRat
     @Override
     @Transactional
     public boolean recalculateRating(Long contestId) {
-        ThrowUtils.throwIf(contestId == null, ErrorCode.PARAMS_ERROR, "比赛ID不能为空");
-
-        // 删除原有的积分记录
-        deleteContestRating(contestId);
-
-        // 重新计算积分
-        Map<Long, Integer> ratingChanges = calculateRatingChanges(contestId);
-
-        // 批量更新积分
-        return batchUpdateRatings(ratingChanges, contestId);
+        return contestRatingService.recalculateRating(contestId);
     }
 
     @Override
