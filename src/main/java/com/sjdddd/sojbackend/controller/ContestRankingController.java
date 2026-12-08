@@ -12,13 +12,13 @@ import com.sjdddd.sojbackend.model.vo.contest.IOIContestRankingVO;
 import com.sjdddd.sojbackend.model.vo.contest.OIContestRankingVO;
 import com.sjdddd.sojbackend.service.ContestRankingService;
 import com.sjdddd.sojbackend.service.UserService;
-import io.swagger.annotations.Api;
-import io.swagger.annotations.ApiOperation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import io.swagger.v3.oas.annotations.Operation;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.*;
 
-import javax.annotation.Resource;
-import javax.servlet.http.HttpServletRequest;
+import jakarta.annotation.Resource;
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 
 /**
@@ -26,10 +26,11 @@ import java.util.List;
  */
 @RestController
 @RequestMapping("/contest/ranking")
-@Api(tags = "比赛排名接口")
+@Tag(name = "比赛排名接口")
 @Slf4j
 @CrossOrigin
 public class ContestRankingController {
+    @Resource private com.sjdddd.sojbackend.service.ContestAccessService accessService;
 
     @Resource
     private ContestRankingService contestRankingService;
@@ -41,10 +42,11 @@ public class ContestRankingController {
      * 获取比赛排名
      */
     @GetMapping("/{contestId}")
-    @ApiOperation("获取比赛排名")
+    @Operation(summary = "获取比赛排名")
     public BaseResponse<List<ContestRankingVO>> getContestRanking(@PathVariable Long contestId,
                                                                   @RequestParam(defaultValue = "1") int page,
-                                                                  @RequestParam(defaultValue = "50") int size) {
+                                                                  @RequestParam(defaultValue = "50") int size, HttpServletRequest request) {
+        accessService.requireRead(contestId, request);
         if (contestId <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
@@ -62,10 +64,11 @@ public class ContestRankingController {
      * 获取正式参赛排名
      */
     @GetMapping("/official/{contestId}")
-    @ApiOperation("获取正式参赛排名")
+    @Operation(summary = "获取正式参赛排名")
     public BaseResponse<List<ContestRankingVO>> getOfficialRanking(@PathVariable Long contestId,
                                                                    @RequestParam(defaultValue = "1") int page,
-                                                                   @RequestParam(defaultValue = "50") int size) {
+                                                                   @RequestParam(defaultValue = "50") int size, HttpServletRequest request) {
+        accessService.requireRead(contestId, request);
         if (contestId <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
@@ -82,10 +85,11 @@ public class ContestRankingController {
      * 获取虚拟参赛排名
      */
     @GetMapping("/virtual/{contestId}")
-    @ApiOperation("获取虚拟参赛排名")
+    @Operation(summary = "获取虚拟参赛排名")
     public BaseResponse<List<ContestRankingVO>> getVirtualRanking(@PathVariable Long contestId,
                                                                   @RequestParam(defaultValue = "1") int page,
-                                                                  @RequestParam(defaultValue = "50") int size) {
+                                                                  @RequestParam(defaultValue = "50") int size, HttpServletRequest request) {
+        accessService.requireRead(contestId, request);
         if (contestId <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
@@ -102,10 +106,11 @@ public class ContestRankingController {
      * 获取混合排名（正式+虚拟）
      */
     @GetMapping("/mixed/{contestId}")
-    @ApiOperation("获取混合排名")
+    @Operation(summary = "获取混合排名")
     public BaseResponse<List<ContestRankingVO>> getMixedRanking(@PathVariable Long contestId,
                                                                @RequestParam(defaultValue = "1") int page,
-                                                               @RequestParam(defaultValue = "50") int size) {
+                                                               @RequestParam(defaultValue = "50") int size, HttpServletRequest request) {
+        accessService.requireRead(contestId, request);
         if (contestId <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
@@ -122,9 +127,10 @@ public class ContestRankingController {
      * 获取用户排名
      */
     @GetMapping("/{contestId}/user/{userId}")
-    @ApiOperation("获取用户排名")
+    @Operation(summary = "获取用户排名")
     public BaseResponse<ContestRankingVO> getUserRanking(@PathVariable Long contestId,
-                                                         @PathVariable Long userId) {
+                                                         @PathVariable Long userId, HttpServletRequest request) {
+        accessService.requireRead(contestId, request);
         if (contestId <= 0 || userId <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
@@ -137,15 +143,17 @@ public class ContestRankingController {
      * 获取我的排名
      */
     @GetMapping("/{contestId}/my")
-    @ApiOperation("获取我的排名")
+    @Operation(summary = "获取我的排名")
     public BaseResponse<ContestRankingVO> getMyRanking(@PathVariable Long contestId,
+                                                       @RequestParam(required=false) Integer participationType,
                                                        HttpServletRequest request) {
+        accessService.requireRead(contestId, request);
         if (contestId <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
         
         User loginUser = userService.getLoginUser(request);
-        ContestRankingVO ranking = contestRankingService.getUserRanking(contestId, loginUser.getId());
+        ContestRankingVO ranking = contestRankingService.getUserRanking(contestId, loginUser.getId(), participationType);
         return ResultUtils.success(ranking);
     }
 
@@ -153,9 +161,10 @@ public class ContestRankingController {
      * 获取用户排名位置
      */
     @GetMapping("/{contestId}/position/{userId}")
-    @ApiOperation("获取用户排名位置")
+    @Operation(summary = "获取用户排名位置")
     public BaseResponse<Integer> getUserRankPosition(@PathVariable Long contestId,
-                                                    @PathVariable Long userId) {
+                                                    @PathVariable Long userId, HttpServletRequest request) {
+        accessService.requireRead(contestId, request);
         if (contestId <= 0 || userId <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
@@ -168,16 +177,17 @@ public class ContestRankingController {
      * 更新比赛所有用户排名
      */
     @PostMapping("/update/{contestId}")
-    @ApiOperation("更新比赛所有用户排名")
+    @Operation(summary = "更新比赛所有用户排名")
     public BaseResponse<Boolean> updateAllRankings(@PathVariable Long contestId,
                                                    HttpServletRequest request) {
+        accessService.requireRead(contestId, request);
         if (contestId <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
         
         // 检查权限：只有管理员可以手动更新排名
         User loginUser = userService.getLoginUser(request);
-        if (!UserConstant.ADMIN_ROLE.equals(loginUser.getUserRole())) {
+        if (!userService.isAdmin(loginUser)) {
             throw new BusinessException(ErrorCode.NO_AUTH_ERROR, "无权限更新排名");
         }
         
@@ -189,8 +199,9 @@ public class ContestRankingController {
      * 获取比赛参赛人数
      */
     @GetMapping("/count/{contestId}")
-    @ApiOperation("获取比赛参赛人数")
-    public BaseResponse<Integer> getParticipantCount(@PathVariable Long contestId) {
+    @Operation(summary = "获取比赛参赛人数")
+    public BaseResponse<Integer> getParticipantCount(@PathVariable Long contestId, HttpServletRequest request) {
+        accessService.requireRead(contestId, request);
         if (contestId <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
@@ -203,8 +214,9 @@ public class ContestRankingController {
      * 获取比赛正式参赛人数
      */
     @GetMapping("/official/count/{contestId}")
-    @ApiOperation("获取比赛正式参赛人数")
-    public BaseResponse<Integer> getOfficialParticipantCount(@PathVariable Long contestId) {
+    @Operation(summary = "获取比赛正式参赛人数")
+    public BaseResponse<Integer> getOfficialParticipantCount(@PathVariable Long contestId, HttpServletRequest request) {
+        accessService.requireRead(contestId, request);
         if (contestId <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
@@ -217,8 +229,9 @@ public class ContestRankingController {
      * 获取比赛虚拟参赛人数
      */
     @GetMapping("/virtual/count/{contestId}")
-    @ApiOperation("获取比赛虚拟参赛人数")
-    public BaseResponse<Integer> getVirtualParticipantCount(@PathVariable Long contestId) {
+    @Operation(summary = "获取比赛虚拟参赛人数")
+    public BaseResponse<Integer> getVirtualParticipantCount(@PathVariable Long contestId, HttpServletRequest request) {
+        accessService.requireRead(contestId, request);
         if (contestId <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
@@ -231,8 +244,9 @@ public class ContestRankingController {
      * 检查比赛是否封榜
      */
     @GetMapping("/frozen/check/{contestId}")
-    @ApiOperation("检查比赛是否封榜")
-    public BaseResponse<Boolean> isFrozen(@PathVariable Long contestId) {
+    @Operation(summary = "检查比赛是否封榜")
+    public BaseResponse<Boolean> isFrozen(@PathVariable Long contestId, HttpServletRequest request) {
+        accessService.requireRead(contestId, request);
         if (contestId <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
@@ -245,10 +259,11 @@ public class ContestRankingController {
      * 获取ACM比赛排名（包含详细做题记录和尝试次数）
      */
     @GetMapping("/acm/{contestId}")
-    @ApiOperation("获取ACM比赛排名")
+    @Operation(summary = "获取ACM比赛排名")
     public BaseResponse<List<ACMContestRankingVO>> getACMRanking(@PathVariable Long contestId,
                                                                  @RequestParam(defaultValue = "1") int page,
-                                                                 @RequestParam(defaultValue = "50") int size) {
+                                                                 @RequestParam(defaultValue = "50") int size, HttpServletRequest request) {
+        accessService.requireRead(contestId, request);
         if (contestId <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
@@ -266,10 +281,11 @@ public class ContestRankingController {
      * 获取ACM正式参赛排名（包含详细做题记录和尝试次数）
      */
     @GetMapping("/acm/official/{contestId}")
-    @ApiOperation("获取ACM正式参赛排名")
+    @Operation(summary = "获取ACM正式参赛排名")
     public BaseResponse<List<ACMContestRankingVO>> getACMOfficialRanking(@PathVariable Long contestId,
                                                                          @RequestParam(defaultValue = "1") int page,
-                                                                         @RequestParam(defaultValue = "50") int size) {
+                                                                         @RequestParam(defaultValue = "50") int size, HttpServletRequest request) {
+        accessService.requireRead(contestId, request);
         if (contestId <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
@@ -286,10 +302,11 @@ public class ContestRankingController {
      * 获取ACM虚拟参赛排名（包含详细做题记录和尝试次数）
      */
     @GetMapping("/acm/virtual/{contestId}")
-    @ApiOperation("获取ACM虚拟参赛排名")
+    @Operation(summary = "获取ACM虚拟参赛排名")
     public BaseResponse<List<ACMContestRankingVO>> getACMVirtualRanking(@PathVariable Long contestId,
                                                                         @RequestParam(defaultValue = "1") int page,
-                                                                        @RequestParam(defaultValue = "50") int size) {
+                                                                        @RequestParam(defaultValue = "50") int size, HttpServletRequest request) {
+        accessService.requireRead(contestId, request);
         if (contestId <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
@@ -306,10 +323,11 @@ public class ContestRankingController {
      * 获取封榜排名
      */
     @GetMapping("/frozen/{contestId}")
-    @ApiOperation("获取封榜排名")
+    @Operation(summary = "获取封榜排名")
     public BaseResponse<List<ContestRankingVO>> getFrozenRanking(@PathVariable Long contestId,
                                                                 @RequestParam(defaultValue = "1") int page,
-                                                                @RequestParam(defaultValue = "50") int size) {
+                                                                @RequestParam(defaultValue = "50") int size, HttpServletRequest request) {
+        accessService.requireRead(contestId, request);
         if (contestId <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
@@ -328,10 +346,11 @@ public class ContestRankingController {
      * 获取OI比赛排名（按总分排序，支持部分分）
      */
     @GetMapping("/oi/{contestId}")
-    @ApiOperation("获取OI比赛排名")
+    @Operation(summary = "获取OI比赛排名")
     public BaseResponse<List<OIContestRankingVO>> getOIRanking(@PathVariable Long contestId,
                                                               @RequestParam(defaultValue = "1") int page,
-                                                              @RequestParam(defaultValue = "50") int size) {
+                                                              @RequestParam(defaultValue = "50") int size, HttpServletRequest request) {
+        accessService.requireRead(contestId, request);
         if (contestId <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
@@ -348,10 +367,11 @@ public class ContestRankingController {
      * 获取OI正式参赛排名
      */
     @GetMapping("/oi/official/{contestId}")
-    @ApiOperation("获取OI正式参赛排名")
+    @Operation(summary = "获取OI正式参赛排名")
     public BaseResponse<List<OIContestRankingVO>> getOIOfficialRanking(@PathVariable Long contestId,
                                                                       @RequestParam(defaultValue = "1") int page,
-                                                                      @RequestParam(defaultValue = "50") int size) {
+                                                                      @RequestParam(defaultValue = "50") int size, HttpServletRequest request) {
+        accessService.requireRead(contestId, request);
         if (contestId <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
@@ -368,10 +388,11 @@ public class ContestRankingController {
      * 获取OI虚拟参赛排名
      */
     @GetMapping("/oi/virtual/{contestId}")
-    @ApiOperation("获取OI虚拟参赛排名")
+    @Operation(summary = "获取OI虚拟参赛排名")
     public BaseResponse<List<OIContestRankingVO>> getOIVirtualRanking(@PathVariable Long contestId,
                                                                      @RequestParam(defaultValue = "1") int page,
-                                                                     @RequestParam(defaultValue = "50") int size) {
+                                                                     @RequestParam(defaultValue = "50") int size, HttpServletRequest request) {
+        accessService.requireRead(contestId, request);
         if (contestId <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
@@ -390,10 +411,11 @@ public class ContestRankingController {
      * 获取IOI比赛排名（支持子任务计分）
      */
     @GetMapping("/ioi/{contestId}")
-    @ApiOperation("获取IOI比赛排名")
+    @Operation(summary = "获取IOI比赛排名")
     public BaseResponse<List<IOIContestRankingVO>> getIOIRanking(@PathVariable Long contestId,
                                                                 @RequestParam(defaultValue = "1") int page,
-                                                                @RequestParam(defaultValue = "50") int size) {
+                                                                @RequestParam(defaultValue = "50") int size, HttpServletRequest request) {
+        accessService.requireRead(contestId, request);
         if (contestId <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
@@ -410,10 +432,11 @@ public class ContestRankingController {
      * 获取IOI正式参赛排名
      */
     @GetMapping("/ioi/official/{contestId}")
-    @ApiOperation("获取IOI正式参赛排名")
+    @Operation(summary = "获取IOI正式参赛排名")
     public BaseResponse<List<IOIContestRankingVO>> getIOIOfficialRanking(@PathVariable Long contestId,
                                                                         @RequestParam(defaultValue = "1") int page,
-                                                                        @RequestParam(defaultValue = "50") int size) {
+                                                                        @RequestParam(defaultValue = "50") int size, HttpServletRequest request) {
+        accessService.requireRead(contestId, request);
         if (contestId <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
@@ -430,10 +453,11 @@ public class ContestRankingController {
      * 获取IOI虚拟参赛排名
      */
     @GetMapping("/ioi/virtual/{contestId}")
-    @ApiOperation("获取IOI虚拟参赛排名")
+    @Operation(summary = "获取IOI虚拟参赛排名")
     public BaseResponse<List<IOIContestRankingVO>> getIOIVirtualRanking(@PathVariable Long contestId,
                                                                        @RequestParam(defaultValue = "1") int page,
-                                                                       @RequestParam(defaultValue = "50") int size) {
+                                                                       @RequestParam(defaultValue = "50") int size, HttpServletRequest request) {
+        accessService.requireRead(contestId, request);
         if (contestId <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
@@ -444,5 +468,14 @@ public class ContestRankingController {
         
         List<IOIContestRankingVO> ranking = contestRankingService.getIOIVirtualRanking(contestId, page, size);
         return ResultUtils.success(ranking);
+    }
+    @Resource private com.sjdddd.sojbackend.service.ContestRevealService revealService;
+    @GetMapping("/reveal/{contestId}")
+    public BaseResponse<java.util.Map<String,Object>> revealState(@PathVariable Long contestId, HttpServletRequest request) {
+        return ResultUtils.success(revealService.state(accessService.requireRead(contestId, request)));
+    }
+    @PostMapping("/reveal/{contestId}/{action}")
+    public BaseResponse<java.util.Map<String,Object>> advanceReveal(@PathVariable Long contestId, @PathVariable String action, HttpServletRequest request) {
+        return ResultUtils.success(revealService.advance(contestId, userService.getLoginUser(request).getId(), action));
     }
 }

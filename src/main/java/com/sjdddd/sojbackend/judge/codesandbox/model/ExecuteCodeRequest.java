@@ -25,5 +25,11 @@ public class ExecuteCodeRequest {
 
     private String language;
 
+    /** Per-case time limit (ms). */
+    private Long timeLimit;
+
+    /** Memory limit (KB). */
+    private Long memoryLimit;
+
 
 }

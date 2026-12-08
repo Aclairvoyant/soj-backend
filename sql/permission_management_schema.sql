@@ -2,7 +2,7 @@
 # 本脚本包含用户权限管理功能所需的所有数据库表
 
 -- 切换到soj数据库
-USE soj;
+
 
 -- 1. 权限角色表 (permission_role)
 CREATE TABLE IF NOT EXISTS permission_role (
@@ -160,6 +160,62 @@ INSERT INTO permission_action (actionName, actionCode, moduleId, description) VA
 ('查看日志', 'view_log', 5, '查看系统操作日志'),
 ('权限管理', 'permission_admin', 5, '管理系统权限配置');
 
+-- DJ-37: 可在已有库重复执行；完整操作码与前端 distributedAccess.ts 一致。
+INSERT IGNORE INTO permission_module (moduleName,moduleCode,description,sortOrder)
+VALUES ('分布式判题管理','distributed_manage','节点、队列、监控与系统配置',6);
+INSERT INTO permission_action (actionName,actionCode,moduleId,description)
+SELECT '查看节点','distributed:node:view',m.id,'查看节点' FROM permission_module m
+WHERE m.moduleCode='distributed_manage' AND NOT EXISTS
+(SELECT 1 FROM permission_action a WHERE a.moduleId=m.id AND a.actionCode='distributed:node:view');
+INSERT INTO permission_action (actionName,actionCode,moduleId,description)
+SELECT '管理节点','distributed:node:manage',m.id,'管理节点' FROM permission_module m
+WHERE m.moduleCode='distributed_manage' AND NOT EXISTS
+(SELECT 1 FROM permission_action a WHERE a.moduleId=m.id AND a.actionCode='distributed:node:manage');
+INSERT INTO permission_action (actionName,actionCode,moduleId,description)
+SELECT '配置节点','distributed:node:config',m.id,'配置节点' FROM permission_module m
+WHERE m.moduleCode='distributed_manage' AND NOT EXISTS
+(SELECT 1 FROM permission_action a WHERE a.moduleId=m.id AND a.actionCode='distributed:node:config');
+INSERT INTO permission_action (actionName,actionCode,moduleId,description)
+SELECT '查看负载均衡','distributed:loadbalance:view',m.id,'查看负载均衡' FROM permission_module m
+WHERE m.moduleCode='distributed_manage' AND NOT EXISTS
+(SELECT 1 FROM permission_action a WHERE a.moduleId=m.id AND a.actionCode='distributed:loadbalance:view');
+INSERT INTO permission_action (actionName,actionCode,moduleId,description)
+SELECT '配置负载均衡','distributed:loadbalance:config',m.id,'配置负载均衡' FROM permission_module m
+WHERE m.moduleCode='distributed_manage' AND NOT EXISTS
+(SELECT 1 FROM permission_action a WHERE a.moduleId=m.id AND a.actionCode='distributed:loadbalance:config');
+INSERT INTO permission_action (actionName,actionCode,moduleId,description)
+SELECT '查看队列','distributed:queue:view',m.id,'查看队列' FROM permission_module m
+WHERE m.moduleCode='distributed_manage' AND NOT EXISTS
+(SELECT 1 FROM permission_action a WHERE a.moduleId=m.id AND a.actionCode='distributed:queue:view');
+INSERT INTO permission_action (actionName,actionCode,moduleId,description)
+SELECT '管理队列','distributed:queue:manage',m.id,'管理队列' FROM permission_module m
+WHERE m.moduleCode='distributed_manage' AND NOT EXISTS
+(SELECT 1 FROM permission_action a WHERE a.moduleId=m.id AND a.actionCode='distributed:queue:manage');
+INSERT INTO permission_action (actionName,actionCode,moduleId,description)
+SELECT '查看系统配置','distributed:system:view',m.id,'查看系统配置' FROM permission_module m
+WHERE m.moduleCode='distributed_manage' AND NOT EXISTS
+(SELECT 1 FROM permission_action a WHERE a.moduleId=m.id AND a.actionCode='distributed:system:view');
+INSERT INTO permission_action (actionName,actionCode,moduleId,description)
+SELECT '管理系统配置','distributed:system:manage',m.id,'管理系统配置' FROM permission_module m
+WHERE m.moduleCode='distributed_manage' AND NOT EXISTS
+(SELECT 1 FROM permission_action a WHERE a.moduleId=m.id AND a.actionCode='distributed:system:manage');
+INSERT INTO permission_action (actionName,actionCode,moduleId,description)
+SELECT '查看监控','distributed:monitor:view',m.id,'查看监控' FROM permission_module m
+WHERE m.moduleCode='distributed_manage' AND NOT EXISTS
+(SELECT 1 FROM permission_action a WHERE a.moduleId=m.id AND a.actionCode='distributed:monitor:view');
+INSERT INTO permission_action (actionName,actionCode,moduleId,description)
+SELECT '管理监控','distributed:monitor:manage',m.id,'管理监控' FROM permission_module m
+WHERE m.moduleCode='distributed_manage' AND NOT EXISTS
+(SELECT 1 FROM permission_action a WHERE a.moduleId=m.id AND a.actionCode='distributed:monitor:manage');
+INSERT INTO permission_action (actionName,actionCode,moduleId,description)
+SELECT '查看告警','distributed:alert:view',m.id,'查看告警' FROM permission_module m
+WHERE m.moduleCode='distributed_manage' AND NOT EXISTS
+(SELECT 1 FROM permission_action a WHERE a.moduleId=m.id AND a.actionCode='distributed:alert:view');
+INSERT INTO permission_action (actionName,actionCode,moduleId,description)
+SELECT '处理告警','distributed:alert:handle',m.id,'处理告警' FROM permission_module m
+WHERE m.moduleCode='distributed_manage' AND NOT EXISTS
+(SELECT 1 FROM permission_action a WHERE a.moduleId=m.id AND a.actionCode='distributed:alert:handle');
+
 -- 初始化角色权限关联数据
 
 -- 超级管理员拥有所有权限
@@ -210,6 +266,7 @@ SET u.roleId = (
   SELECT pr.id 
   FROM permission_role pr 
   WHERE (
+    (u.userRole = 'super_admin' AND pr.roleCode = 'super_admin') OR
     (u.userRole = 'admin' AND pr.roleCode = 'admin') OR
     (u.userRole = 'user' AND pr.roleCode = 'user') OR
     (u.userRole = 'ban' AND pr.roleCode = 'ban')

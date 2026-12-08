@@ -7,11 +7,12 @@ import com.sjdddd.sojbackend.model.event.MessageEvent;
 import com.sjdddd.sojbackend.service.MessageAggregatorService;
 import com.sjdddd.sojbackend.service.MessageTemplateService;
 import com.sjdddd.sojbackend.service.UnifiedMessageService;
+import com.sjdddd.sojbackend.utils.RedisKeyScanner;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
 
-import javax.annotation.Resource;
+import jakarta.annotation.Resource;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
 
@@ -30,6 +31,9 @@ public class MessageAggregatorServiceImpl implements MessageAggregatorService {
 
     @Resource
     private RedisTemplate<String, Object> redisTemplate;
+
+    @Resource
+    private RedisKeyScanner redisKeyScanner;
 
     private static final String AGGREGATE_LOCK_PREFIX = "message:aggregate:lock:";
     private static final String AGGREGATE_STATS_KEY = "message:aggregate:stats";
@@ -227,7 +231,7 @@ public class MessageAggregatorServiceImpl implements MessageAggregatorService {
     @Override
     public void cleanExpiredAggregateLocks() {
         try {
-            Set<String> keys = redisTemplate.keys(AGGREGATE_LOCK_PREFIX + "*");
+            Set<String> keys = redisKeyScanner.scanKeys(AGGREGATE_LOCK_PREFIX + "*");
             if (keys != null && !keys.isEmpty()) {
                 // Redis会自动过期，这里只是记录日志
                 log.debug("发现聚合锁数量: {}", keys.size());

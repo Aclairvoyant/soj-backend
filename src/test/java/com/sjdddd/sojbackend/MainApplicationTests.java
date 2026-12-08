@@ -1,23 +1,28 @@
 package com.sjdddd.sojbackend;
 
-import javax.annotation.Resource;
+import com.sjdddd.sojbackend.common.BaseResponse;
+import com.sjdddd.sojbackend.common.ErrorCode;
+import com.sjdddd.sojbackend.common.ResultUtils;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.test.context.SpringBootTest;
+
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * 主类测试
- *
-
+ * 后端核心契约与 Java 25 运行时基线冒烟测试（离线可运行）
  */
-@SpringBootTest
-public class MainApplicationTests {
-
-    @Resource
-    private WxOpenConfig wxOpenConfig;
+class MainApplicationTests {
 
     @Test
-    void contextLoads() {
-        System.out.println(wxOpenConfig);
-    }
+    void java25AndResponseContract() {
+        assertTrue(Runtime.version().feature() >= 25, "Expected Java 25+ runtime");
 
+        BaseResponse<String> ok = ResultUtils.success("hello");
+        assertEquals(ErrorCode.SUCCESS.getCode(), ok.getCode());
+        assertEquals(200, ok.getCode());
+        assertEquals("hello", ok.getData());
+
+        BaseResponse<?> err = ResultUtils.error(ErrorCode.NO_AUTH_ERROR, "无权限");
+        assertEquals(ErrorCode.NO_AUTH_ERROR.getCode(), err.getCode());
+        assertNull(err.getData());
+    }
 }

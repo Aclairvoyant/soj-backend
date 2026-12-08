@@ -1,9 +1,9 @@
 package com.sjdddd.sojbackend.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
-import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 import com.sjdddd.sojbackend.common.ErrorCode;
 import com.sjdddd.sojbackend.exception.BusinessException;
 import com.sjdddd.sojbackend.exception.ThrowUtils;
@@ -20,7 +20,7 @@ import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import javax.annotation.Resource;
+import jakarta.annotation.Resource;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
@@ -681,7 +681,8 @@ public class RoleServiceImpl extends ServiceImpl<PermissionRoleMapper, Permissio
                 .map(action -> {
                     // 查询模块信息构建完整的权限代码
                     PermissionModule module = permissionModuleMapper.selectById(action.getModuleId());
-                    return module != null ? module.getModuleCode() + ":" + action.getActionCode() : action.getActionCode();
+                    return module != null && !action.getActionCode().contains(":")
+                            ? module.getModuleCode() + ":" + action.getActionCode() : action.getActionCode();
                 })
                 .collect(Collectors.toSet());
 

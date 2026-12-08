@@ -34,6 +34,9 @@ public class SubtaskScoreCalculator {
                                           List<JudgeCase> judgeCaseList, 
                                           List<String> inputList, List<String> outputList) {
         
+        if(judgeInfo==null)judgeInfo=new JudgeInfo();
+        if(judgeCaseList==null)judgeCaseList=List.of();
+        if(outputList==null)outputList=List.of();
         JudgeInfo result = new JudgeInfo();
         result.setMessage(judgeInfo.getMessage());
         result.setMemory(judgeInfo.getMemory());
@@ -57,7 +60,7 @@ public class SubtaskScoreCalculator {
                 judgeConfig.getSubtasks(), testCaseResults);
             
             // 3. 应用依赖关系
-            applySubtaskDependencies(subtaskResults);
+            applySubtaskDependenciesWithResolver(judgeConfig.getSubtasks(),subtaskResults);
             
             // 4. 计算总分
             int totalScore = calculateTotalScore(subtaskResults, judgeConfig.getScoringMethod());
@@ -104,7 +107,7 @@ public class SubtaskScoreCalculator {
             caseResult.setFullScore(judgeCase.getScore() != null ? judgeCase.getScore() : 0);
             
             // 判断测试点是否通过
-            if (i < outputList.size() && judgeCase.getOutput().equals(outputList.get(i))) {
+            if (i < outputList.size() && java.util.Objects.equals(normalize(judgeCase.getOutput()),normalize(outputList.get(i)))) {
                 caseResult.setPassed(true);
                 caseResult.setStatus(JudgeInfoMessageEnum.ACCEPTED.getValue());
                 caseResult.setScore(caseResult.getFullScore());
@@ -136,6 +139,7 @@ public class SubtaskScoreCalculator {
             SubtaskResult subtaskResult = new SubtaskResult();
             subtaskResult.setSubtaskNumber(config.getSubtaskNumber());
             subtaskResult.setSubtaskName(config.getSubtaskName());
+            if(config.getScore()==null || config.getScore()<0) throw new IllegalArgumentException("子任务分数无效");
             subtaskResult.setFullScore(config.getScore());
             subtaskResult.setDependencies(config.getDependencies());
             subtaskResult.setEnableDependency(config.getEnableDependency());
@@ -156,7 +160,7 @@ public class SubtaskScoreCalculator {
             // 根据计分方式计算得分
             int score = calculateSubtaskScore(config, subtaskCases);
             subtaskResult.setScore(score);
-            subtaskResult.setScoreRate((double) score / config.getScore());
+            subtaskResult.setScoreRate(config.getScore()>0 ? (double) score / config.getScore() : 0.0);
             
             // 设置状态
             if (score == config.getScore()) {
@@ -232,7 +236,7 @@ public class SubtaskScoreCalculator {
             case "MIN_CASE":
                 // 取最低测试点得分作为子任务得分
                 int minScore = testCases.stream().mapToInt(TestCaseResult::getScore).min().orElse(0);
-                return (int) Math.round((double) config.getScore() * minScore / testCases.get(0).getFullScore());
+                return testCases.get(0).getFullScore()>0 ? (int) Math.round((double) config.getScore() * minScore / testCases.get(0).getFullScore()) : 0;
                 
             default:
                 return 0;
@@ -305,7 +309,7 @@ public class SubtaskScoreCalculator {
         SubtaskDependencyResolver.ValidationResult validationResult = resolver.validateSubtaskConfigs(subtaskConfigs);
         if (validationResult.hasErrors()) {
             log.error("子任务配置验证失败: {}", validationResult.getErrors());
-            return;
+            throw new IllegalArgumentException("子任务配置无效: "+validationResult.getErrors());
         }
         
         if (validationResult.hasWarnings()) {
@@ -366,6 +370,8 @@ public class SubtaskScoreCalculator {
     /**
      * 简单计分模式（不使用子任务）
      */
+    private String normalize(String value) {return value==null?"":value.stripTrailing();}
+
     private int calculateSimpleScore(JudgeInfo judgeInfo, List<JudgeCase> judgeCaseList, List<String> outputList) {
         String message = judgeInfo.getMessage();
         
@@ -383,7 +389,7 @@ public class SubtaskScoreCalculator {
         
         for (int i = 0; i < judgeCaseList.size(); i++) {
             JudgeCase judgeCase = judgeCaseList.get(i);
-            if (!judgeCase.getOutput().equals(outputList.get(i))) {
+            if (!java.util.Objects.equals(normalize(judgeCase.getOutput()),normalize(outputList.get(i)))) {
                 return 0;
             }
         }

@@ -1,7 +1,6 @@
 # 用户权限管理系统数据初始化脚本
 # 本脚本用于初始化权限管理系统的基础数据，确保与现有系统的兼容性
 
-USE soj;
 
 -- 开始事务
 START TRANSACTION;
@@ -13,7 +12,7 @@ SELECT 'Checking existing user table structure...' as status;
 SET @roleId_exists = (
     SELECT COUNT(*)
     FROM INFORMATION_SCHEMA.COLUMNS 
-    WHERE TABLE_SCHEMA = 'soj' 
+    WHERE TABLE_SCHEMA = DATABASE() 
     AND TABLE_NAME = 'user' 
     AND COLUMN_NAME = 'roleId'
 );
@@ -44,6 +43,7 @@ SET u.roleId = (
     SELECT pr.id 
     FROM permission_role pr 
     WHERE (
+        (u.userRole = 'super_admin' AND pr.roleCode = 'super_admin') OR
         (u.userRole = 'admin' AND pr.roleCode = 'admin') OR
         (u.userRole = 'user' AND pr.roleCode = 'user') OR
         (u.userRole = 'ban' AND pr.roleCode = 'ban')

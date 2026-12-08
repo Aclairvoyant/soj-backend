@@ -6,18 +6,18 @@ import com.sjdddd.sojbackend.model.entity.User;
 import com.sjdddd.sojbackend.service.UserCheckinService;
 import com.sjdddd.sojbackend.service.UserService;
 
-import io.swagger.annotations.Api;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import org.springframework.web.bind.annotation.*;
 
-import javax.annotation.Resource;
-import javax.servlet.http.HttpServletRequest;
+import jakarta.annotation.Resource;
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.HashMap;
 import java.util.Map;
 
 @RestController
-@RequestMapping("/api/checkin")
-@Api(tags = "每日打卡接口")
+@RequestMapping("/checkin")
+@Tag(name = "每日打卡接口")
 public class CheckinController {
 
     @Resource

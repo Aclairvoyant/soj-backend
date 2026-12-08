@@ -4,7 +4,7 @@ import static com.sjdddd.sojbackend.constant.UserConstant.USER_LOGIN_STATE;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.toolkit.CollectionUtils;
-import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
 import com.sjdddd.sojbackend.common.BaseResponse;
 import com.sjdddd.sojbackend.common.ErrorCode;
 import com.sjdddd.sojbackend.common.ResultUtils;
@@ -22,21 +22,20 @@ import com.sjdddd.sojbackend.service.UserService;
 import com.sjdddd.sojbackend.service.RoleService;
 import com.sjdddd.sojbackend.model.entity.PermissionRole;
 import com.sjdddd.sojbackend.utils.MailUtils;
+import com.sjdddd.sojbackend.utils.AccountCredentials;
+import org.springframework.dao.DuplicateKeyException;
 import com.sjdddd.sojbackend.utils.SqlUtils;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
-import javax.annotation.Resource;
-import javax.servlet.http.HttpServletRequest;
+import jakarta.annotation.Resource;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.BeanUtils;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
-import org.springframework.util.DigestUtils;
 
 /**
  * 用户服务实现
@@ -51,53 +50,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
     private MailUtils mailUtils;
 
     @Resource
-    private RedisTemplate<String, String> redisTemplate;
-
-    @Resource
     private RoleService roleService;
-
-    /**
-     * 盐值，混淆密码
-     */
-    private static final String SALT = "sjdddd";
-
-//    @Override
-//    public long userRegister(String userAccount, String userPassword, String checkPassword) {
-//        // 1. 校验
-//        if (StringUtils.isAnyBlank(userAccount, userPassword, checkPassword)) {
-//            throw new BusinessException(ErrorCode.PARAMS_ERROR, "参数为空");
-//        }
-//        if (userAccount.length() < 4) {
-//            throw new BusinessException(ErrorCode.PARAMS_ERROR, "用户账号过短");
-//        }
-//        if (userPassword.length() < 8 || checkPassword.length() < 8) {
-//            throw new BusinessException(ErrorCode.PARAMS_ERROR, "用户密码过短");
-//        }
-//        // 密码和校验密码相同
-//        if (!userPassword.equals(checkPassword)) {
-//            throw new BusinessException(ErrorCode.PARAMS_ERROR, "两次输入的密码不一致");
-//        }
-//        synchronized (userAccount.intern()) {
-//            // 账户不能重复
-//            QueryWrapper<User> queryWrapper = new QueryWrapper<>();
-//            queryWrapper.eq("userAccount", userAccount);
-//            long count = this.baseMapper.selectCount(queryWrapper);
-//            if (count > 0) {
-//                throw new BusinessException(ErrorCode.PARAMS_ERROR, "账号重复");
-//            }
-//            // 2. 加密
-//            String encryptPassword = DigestUtils.md5DigestAsHex((SALT + userPassword).getBytes());
-//            // 3. 插入数据
-//            User user = new User();
-//            user.setUserAccount(userAccount);
-//            user.setUserPassword(encryptPassword);
-//            boolean saveResult = this.save(user);
-//            if (!saveResult) {
-//                throw new BusinessException(ErrorCode.SYSTEM_ERROR, "注册失败，数据库错误");
-//            }
-//            return user.getId();
-//        }
-//    }
 
     @Override
     public long userRegister(String userAccount, String userPassword, String checkPassword, String email, String emailCode) {
@@ -105,63 +58,53 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         if (StringUtils.isAnyBlank(userAccount, userPassword, checkPassword)) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "参数为空");
         }
-        if (userAccount.length() < 4) {
-            throw new BusinessException(ErrorCode.PARAMS_ERROR, "用户账号过短");
+        if (userAccount.length() < 4 || userAccount.length() > 256) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "账号长度应为 4 到 256 位");
         }
-        if (userPassword.length() < 8 || checkPassword.length() < 8) {
-            throw new BusinessException(ErrorCode.PARAMS_ERROR, "用户密码过短");
-        }
+        AccountCredentials.validatePassword(userPassword);
         // 密码和校验密码相同
         if (!userPassword.equals(checkPassword)) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "两次输入的密码不一致");
         }
-        // 校验邮箱和验证码是否相同
-        String s = redisTemplate.opsForValue().get(email);
-        log.info("redis中的验证码为：{}", s);
-        log.info("前端传来的验证码为：{}", emailCode);
-        if (null == s) {
-            throw new BusinessException(ErrorCode.PARAMS_ERROR, "验证码已过期，请重新获取！");
+        email = AccountCredentials.email(email);
+        mailUtils.consume(email, "register", emailCode);
+        // 账户、邮箱不能重复
+        QueryWrapper<User> queryWrapper = new QueryWrapper<>();
+        queryWrapper.eq("userAccount", userAccount);
+        queryWrapper.or();
+        queryWrapper.eq("email", email);
+        long count = this.baseMapper.selectCount(queryWrapper);
+        if (count > 0) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "账号或邮箱重复");
         }
-        if (!emailCode.equals(s)) {
-            throw new BusinessException(ErrorCode.PARAMS_ERROR, "验证码错误！");
-        }
-        synchronized (userAccount.intern()) {
-            // 账户、邮箱不能重复
-            QueryWrapper<User> queryWrapper = new QueryWrapper<>();
-            queryWrapper.eq("userAccount", userAccount);
-            queryWrapper.or();
-            queryWrapper.eq("email", email);
-            long count = this.baseMapper.selectCount(queryWrapper);
-            if (count > 0) {
-                throw new BusinessException(ErrorCode.PARAMS_ERROR, "账号或邮箱重复");
-            }
-            // 2. 加密
-            String encryptPassword = DigestUtils.md5DigestAsHex((SALT + userPassword).getBytes());
-            // 3. 插入数据
-            User user = new User();
-            user.setUserAccount(userAccount);
-            user.setUserPassword(encryptPassword);
-            user.setEmail(email);
-            user.setUserName(userAccount);
+        // 2. 加密
+        String encryptPassword = AccountCredentials.hash(userPassword);
+        // 3. 插入数据
+        User user = new User();
+        user.setUserAccount(userAccount);
+        user.setUserPassword(encryptPassword);
+        user.setEmail(email);
+        user.setUserName(userAccount);
 
-            // 4. 分配默认角色
-            PermissionRole defaultRole = roleService.getRoleByCode("user");
-            if (defaultRole != null) {
-                user.setRoleId(defaultRole.getId());
-                user.setPermissionVersion(1);
-                log.info("为新用户 {} 分配默认角色: user (ID: {})", userAccount, defaultRole.getId());
-            } else {
-                log.warn("未找到默认角色 'user'，用户 {} 将不分配角色", userAccount);
-            }
-
-            boolean saveResult = this.save(user);
-            if (!saveResult) {
-                throw new BusinessException(ErrorCode.SYSTEM_ERROR, "注册失败，数据库错误");
-            }
-            //删除redis中的数据
-            mailUtils.deleteRedisEmail(email);
-            return user.getId();
+        // 4. 分配默认角色
+        PermissionRole defaultRole = roleService.getRoleByCode("user");
+        if (defaultRole == null || !Integer.valueOf(1).equals(defaultRole.getStatus())) {
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "默认角色不可用");
         }
+        user.setRoleId(defaultRole.getId());
+        user.setUserRole(defaultRole.getRoleCode());
+        user.setPermissionVersion(1);
+
+        boolean saveResult;
+        try {
+            saveResult = this.save(user);
+        } catch (DuplicateKeyException duplicate) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "账号或邮箱重复");
+        }
+        if (!saveResult) {
+            throw new BusinessException(ErrorCode.SYSTEM_ERROR, "注册失败，数据库错误");
+        }
+        return user.getId();
     }
 
     @Override
@@ -173,18 +116,13 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         if (userAccount.length() < 4) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "账号错误");
         }
-        if (userPassword.length() < 8) {
-            throw new BusinessException(ErrorCode.PARAMS_ERROR, "密码错误");
-        }
-        // 2. 加密
-        String encryptPassword = DigestUtils.md5DigestAsHex((SALT + userPassword).getBytes());
+        AccountCredentials.validatePassword(userPassword);
         // 查询用户是否存在
         QueryWrapper<User> queryWrapper = new QueryWrapper<>();
         queryWrapper.eq("userAccount", userAccount);
-        queryWrapper.eq("userPassword", encryptPassword);
         User user = this.baseMapper.selectOne(queryWrapper);
         // 用户不存在
-        if (user == null) {
+        if (user == null || !AccountCredentials.matches(userPassword, user.getUserPassword())) {
             log.info("user login failed, userAccount cannot match userPassword");
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "用户不存在或密码错误");
         }
@@ -193,11 +131,15 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
             log.info("user login failed, user is banned: {}", userAccount);
             throw new BusinessException(ErrorCode.FORBIDDEN_ERROR, "账号已被封禁，无法登录，请联系管理员!");
         }
-        // 3. 记录用户的登录态
-        request.getSession().setAttribute(USER_LOGIN_STATE, user);
-        // 4. 更新最后登录时间
-        user.setLastLoginTime(new Date());
-        this.updateById(user);
+        var update = this.lambdaUpdate().eq(User::getId, user.getId())
+                .eq(User::getUserPassword, user.getUserPassword())
+                .ne(User::getUserRole, UserRoleEnum.BAN.getValue())
+                .set(User::getLastLoginTime, new Date());
+        if (AccountCredentials.legacy(user.getUserPassword())) {
+            update.set(User::getUserPassword, AccountCredentials.hash(userPassword));
+        }
+        if (!update.update()) throw new BusinessException(ErrorCode.OPERATION_ERROR, "账号已变更，请重新登录");
+        startSession(request, user);
         return this.getLoginUserVO(user);
     }
 
@@ -209,18 +151,8 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
      */
     @Override
     public User getLoginUser(HttpServletRequest request) {
-        // 先判断是否已登录
-        Object userObj = request.getSession().getAttribute(USER_LOGIN_STATE);
-        User currentUser = (User) userObj;
-        if (currentUser == null || currentUser.getId() == null) {
-            throw new BusinessException(ErrorCode.NOT_LOGIN_ERROR);
-        }
-        // 从数据库查询（追求性能的话可以注释，直接走缓存）
-        long userId = currentUser.getId();
-        currentUser = this.getById(userId);
-        if (currentUser == null) {
-            throw new BusinessException(ErrorCode.NOT_LOGIN_ERROR);
-        }
+        User currentUser = getLoginUserPermitNull(request);
+        if (currentUser == null) throw new BusinessException(ErrorCode.NOT_LOGIN_ERROR);
         return currentUser;
     }
 
@@ -232,15 +164,14 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
      */
     @Override
     public User getLoginUserPermitNull(HttpServletRequest request) {
-        // 先判断是否已登录
-        Object userObj = request.getSession().getAttribute(USER_LOGIN_STATE);
-        User currentUser = (User) userObj;
-        if (currentUser == null || currentUser.getId() == null) {
+        var session = request.getSession(false);
+        if (session == null || !(session.getAttribute(USER_LOGIN_STATE) instanceof User stored) || stored.getId() == null) return null;
+        User user = this.getById(stored.getId());
+        if (user == null || UserRoleEnum.BAN.getValue().equals(user.getUserRole())) {
+            session.invalidate();
             return null;
         }
-        // 从数据库查询（追求性能的话可以注释，直接走缓存）
-        long userId = currentUser.getId();
-        return this.getById(userId);
+        return user;
     }
 
     /**
@@ -251,15 +182,12 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
      */
     @Override
     public boolean isAdmin(HttpServletRequest request) {
-        // 仅管理员可查询
-        Object userObj = request.getSession().getAttribute(USER_LOGIN_STATE);
-        User user = (User) userObj;
-        return isAdmin(user);
+        return isAdmin(getLoginUserPermitNull(request));
     }
 
     @Override
     public boolean isAdmin(User user) {
-        return user != null && UserRoleEnum.ADMIN.getValue().equals(user.getUserRole());
+        return user != null && UserRoleEnum.hasPermission(user.getUserRole(), UserRoleEnum.ADMIN);
     }
 
     /**
@@ -333,14 +261,8 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
      * @return
      */
     @Override
-    public BaseResponse<String> sendMailCode(String mail) {
-        //邮箱校验规则
-        if ((mail != null) && (!mail.isEmpty()) && !mail.equals("")) {
-            if (!Pattern.matches("^(\\w+([-.][A-Za-z0-9]+)*){3,18}@\\w+([-.][A-Za-z0-9]+)*\\.\\w+([-.][A-Za-z0-9]+)*$", mail)) {
-                throw new BusinessException(ErrorCode.PARAMS_ERROR, "请输入正确的邮箱！");
-            }
-        }
-        mailUtils.sendAuthCodeEmail(mail);
+    public BaseResponse<String> sendMailCode(String mail, String purpose) {
+        mailUtils.sendAuthCodeEmail(AccountCredentials.email(mail), purpose);
         return ResultUtils.success("发送验证码成功");
     }
 
@@ -360,13 +282,8 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         if (StringUtils.isAnyBlank(email, emailCode)) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "参数为空");
         }
-        String s = redisTemplate.opsForValue().get(email);
-        if (null == s) {
-            throw new BusinessException(ErrorCode.PARAMS_ERROR, "验证码已过期，请重新获取！");
-        }
-        if (!emailCode.equals(s)) {
-            throw new BusinessException(ErrorCode.PARAMS_ERROR, "验证码错误！");
-        }
+        email = AccountCredentials.email(email);
+        mailUtils.consume(email, "login", emailCode);
         // 查询数据库
         QueryWrapper<User> queryWrapper = new QueryWrapper<User>().eq("email", email);
         User user = this.baseMapper.selectOne(queryWrapper);
@@ -379,11 +296,8 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
             log.info("user login by email failed, user is banned: {}", email);
             throw new BusinessException(ErrorCode.FORBIDDEN_ERROR, "账号已被封禁，无法登录，请联系管理员！");
         }
-        // 3. 记录用户的登录态
-        request.getSession().setAttribute(USER_LOGIN_STATE, user);
-        // 4. 更新最后登录时间
-        user.setLastLoginTime(new Date());
-        this.updateById(user);
+        this.lambdaUpdate().eq(User::getId, user.getId()).set(User::getLastLoginTime, new Date()).update();
+        startSession(request, user);
         return ResultUtils.success(this.getLoginUserVO(user));
     }
 
@@ -400,14 +314,9 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         if (!userPassword.equals(checkPassword)) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "两次输入的密码不一致");
         }
-        // 校验邮箱和验证码是否相同
-        String s = redisTemplate.opsForValue().get(email);
-        if (null == s) {
-            throw new BusinessException(ErrorCode.PARAMS_ERROR, "验证码已过期，请重新获取！");
-        }
-        if (!emailCode.equals(s)) {
-            throw new BusinessException(ErrorCode.PARAMS_ERROR, "验证码错误！");
-        }
+        AccountCredentials.validatePassword(userPassword);
+        email = AccountCredentials.email(email);
+        mailUtils.consume(email, "reset", emailCode);
         // 查询数据库
         QueryWrapper<User> queryWrapper = new QueryWrapper<User>().eq("email", email);
         User user = this.baseMapper.selectOne(queryWrapper);
@@ -416,16 +325,22 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "用户不存在，请先注册！");
         }
         // 2. 加密
-        String encryptPassword = DigestUtils.md5DigestAsHex((SALT + userPassword).getBytes());
+        String encryptPassword = AccountCredentials.hash(userPassword);
         // 3. 更新密码
-        user.setUserPassword(encryptPassword);
-        boolean updateResult = this.updateById(user);
+        boolean updateResult = this.lambdaUpdate().eq(User::getId, user.getId())
+                .set(User::getUserPassword, encryptPassword).update();
         if (!updateResult) {
             throw new BusinessException(ErrorCode.SYSTEM_ERROR, "修改密码失败");
         }
-        //删除redis中的数据
-        mailUtils.deleteRedisEmail(email);
         return ResultUtils.success("修改密码成功");
     }
 
+    private void startSession(HttpServletRequest request, User user) {
+        User identity = new User();
+        identity.setId(user.getId());
+        identity.setUserRole(user.getUserRole());
+        identity.setUserName(user.getUserName());
+        request.getSession().setAttribute(USER_LOGIN_STATE, identity);
+        request.changeSessionId();
+    }
 }

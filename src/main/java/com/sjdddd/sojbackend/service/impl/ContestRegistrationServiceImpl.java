@@ -1,7 +1,7 @@
 package com.sjdddd.sojbackend.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
-import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
 import com.sjdddd.sojbackend.common.ErrorCode;
 import com.sjdddd.sojbackend.constant.ContestConstant;
 import com.sjdddd.sojbackend.exception.BusinessException;
@@ -19,7 +19,7 @@ import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import javax.annotation.Resource;
+import jakarta.annotation.Resource;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
@@ -45,7 +45,7 @@ public class ContestRegistrationServiceImpl extends ServiceImpl<ContestRegistrat
         ThrowUtils.throwIf(contestId == null || userId == null, ErrorCode.PARAMS_ERROR);
 
         // 检查比赛是否存在
-        Contest contest = contestService.getById(contestId);
+        Contest contest = contestService.getOne(new QueryWrapper<Contest>().eq("id", contestId).last("FOR UPDATE"));
         ThrowUtils.throwIf(contest == null, ErrorCode.NOT_FOUND_ERROR, "比赛不存在");
 
         // 检查用户是否存在
@@ -107,6 +107,7 @@ public class ContestRegistrationServiceImpl extends ServiceImpl<ContestRegistrat
         QueryWrapper<ContestRegistration> queryWrapper = new QueryWrapper<>();
         queryWrapper.eq("contestId", contestId)
                 .eq("userId", userId)
+                .eq("status", ContestConstant.REGISTRATION_STATUS_APPROVED)
                 .eq("isDelete", 0);
 
         return this.count(queryWrapper) > 0;
@@ -241,10 +242,14 @@ public class ContestRegistrationServiceImpl extends ServiceImpl<ContestRegistrat
     public boolean batchRegister(Long contestId, List<Long> userIds) {
         ThrowUtils.throwIf(contestId == null || userIds == null || userIds.isEmpty(), ErrorCode.PARAMS_ERROR);
 
+        Contest contest = contestService.getOne(new QueryWrapper<Contest>().eq("id", contestId).last("FOR UPDATE"));
+        ThrowUtils.throwIf(contest == null, ErrorCode.NOT_FOUND_ERROR, "比赛不存在");
+
         List<ContestRegistration> registrations = new ArrayList<>();
         Date now = new Date();
 
-        for (Long userId : userIds) {
+        for (Long userId : new java.util.LinkedHashSet<>(userIds)) {
+            ThrowUtils.throwIf(userId == null || userId <= 0, ErrorCode.PARAMS_ERROR, "无效用户ID");
             if (!isRegistered(contestId, userId)) {
                 ContestRegistration registration = new ContestRegistration();
                 registration.setContestId(contestId);
@@ -260,6 +265,10 @@ public class ContestRegistrationServiceImpl extends ServiceImpl<ContestRegistrat
         if (registrations.isEmpty()) {
             return true;
         }
+
+        ThrowUtils.throwIf(contest.getMaxParticipants() != null
+            && getParticipantCount(contestId) + registrations.size() > contest.getMaxParticipants(),
+            ErrorCode.OPERATION_ERROR, "比赛报名人数已满");
 
         return this.saveBatch(registrations);
     }

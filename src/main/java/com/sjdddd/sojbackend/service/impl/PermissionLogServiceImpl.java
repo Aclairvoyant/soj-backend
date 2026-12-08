@@ -3,9 +3,9 @@ package com.sjdddd.sojbackend.service.impl;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import com.sjdddd.sojbackend.common.ErrorCode;
 import com.sjdddd.sojbackend.exception.BusinessException;
 import com.sjdddd.sojbackend.mapper.PermissionOperationLogMapper;
@@ -21,12 +21,9 @@ import org.springframework.beans.BeanUtils;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 
-import javax.annotation.Resource;
-import java.io.FileWriter;
-import java.io.IOException;
+import jakarta.annotation.Resource;
 import java.text.SimpleDateFormat;
 import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -78,7 +75,7 @@ public class PermissionLogServiceImpl extends ServiceImpl<PermissionOperationLog
                 Map<String, Object> desensitizedDetails = desensitizeOperationDetails(operationDetails);
                 try {
                     logEntity.setOperationDetails(objectMapper.writeValueAsString(desensitizedDetails));
-                } catch (JsonProcessingException e) {
+                } catch (JacksonException e) {
                     log.error("序列化操作详情失败", e);
                     logEntity.setOperationDetails("{}");
                 }
@@ -310,33 +307,26 @@ public class PermissionLogServiceImpl extends ServiceImpl<PermissionOperationLog
     }
 
     @Override
-    public String exportOperationLogs(PermissionOperationLogQueryRequest queryRequest, String format) {
-        try {
-            QueryWrapper<PermissionOperationLog> queryWrapper = buildQueryWrapper(queryRequest);
-            List<PermissionOperationLog> logs = permissionOperationLogMapper.selectList(queryWrapper);
-
-            String fileName = "operation_logs_" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"));
-            String filePath;
-
-            switch (format.toLowerCase()) {
-                case "csv":
-                    filePath = exportToCsv(logs, fileName);
-                    break;
-                case "excel":
-                    filePath = exportToExcel(logs, fileName);
-                    break;
-                default:
-                    throw new BusinessException(ErrorCode.PARAMS_ERROR, "不支持的导出格式");
-            }
-
-            return filePath;
-
-        } catch (BusinessException e) {
-            throw e;
-        } catch (Exception e) {
-            log.error("导出操作日志失败", e);
-            throw new BusinessException(ErrorCode.SYSTEM_ERROR, "导出操作日志失败");
+    public byte[] exportOperationLogs(PermissionOperationLogQueryRequest queryRequest) {
+        List<PermissionOperationLog> rows = permissionOperationLogMapper.selectList(buildQueryWrapper(queryRequest));
+        StringBuilder csv = new StringBuilder("\uFEFFID,操作人,操作类型,目标类型,目标名称,操作结果,操作时间,客户端IP\r\n");
+        SimpleDateFormat dates = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
+        for (PermissionOperationLog row : rows) {
+            String[] cells = {Objects.toString(row.getId(), ""), row.getOperatorName(), row.getOperationType(),
+                    row.getTargetType(), row.getTargetName(), Integer.valueOf(1).equals(row.getOperationResult()) ? "成功" : "失败",
+                    row.getCreateTime() == null ? "" : dates.format(row.getCreateTime()), row.getClientIp()};
+            csv.append(Arrays.stream(cells).map(PermissionLogServiceImpl::csvCell)
+                    .collect(Collectors.joining(","))).append("\r\n");
         }
+        return csv.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    private static String csvCell(String raw) {
+        String value = Objects.toString(raw, "");
+        String trimmed = value.stripLeading();
+        if ((!trimmed.isEmpty() && "=+-@".indexOf(trimmed.charAt(0)) >= 0)
+                || value.startsWith("\t") || value.startsWith("\r")) value = "'" + value;
+        return "\"" + value.replace("\"", "\"\"") + "\"";
     }
 
     @Override
@@ -522,6 +512,8 @@ public class PermissionLogServiceImpl extends ServiceImpl<PermissionOperationLog
         if (StringUtils.isNotBlank(queryRequest.getOperationType())) {
             queryWrapper.eq("operationType", queryRequest.getOperationType());
         }
+        queryWrapper.like(StringUtils.isNotBlank(queryRequest.getOperatorName()), "operatorName", queryRequest.getOperatorName());
+        queryWrapper.like(StringUtils.isNotBlank(queryRequest.getTargetName()), "targetName", queryRequest.getTargetName());
         if (StringUtils.isNotBlank(queryRequest.getTargetType())) {
             queryWrapper.eq("targetType", queryRequest.getTargetType());
         }
@@ -552,7 +544,7 @@ public class PermissionLogServiceImpl extends ServiceImpl<PermissionOperationLog
             try {
                 Map<String, Object> details = objectMapper.readValue(operationLog.getOperationDetails(), Map.class);
                 vo.setOperationDetailsMap(details);
-            } catch (JsonProcessingException e) {
+            } catch (JacksonException e) {
                 log.warn("解析操作详情失败, logId: {}", operationLog.getId(), e);
                 vo.setOperationDetailsMap(Collections.emptyMap());
             }
@@ -561,38 +553,4 @@ public class PermissionLogServiceImpl extends ServiceImpl<PermissionOperationLog
         return vo;
     }
 
-    private String exportToCsv(List<PermissionOperationLog> logs, String fileName) throws IOException {
-        String filePath = "/tmp/" + fileName + ".csv";
-
-        try (FileWriter writer = new FileWriter(filePath)) {
-            // 写入CSV头部
-            writer.append("ID,操作人,操作类型,目标类型,目标名称,操作结果,操作时间,客户端IP\n");
-
-            // 写入数据
-            for (PermissionOperationLog log : logs) {
-                writer.append(String.valueOf(log.getId())).append(",");
-                writer.append(log.getOperatorName()).append(",");
-                writer.append(log.getOperationType()).append(",");
-                writer.append(log.getTargetType()).append(",");
-                writer.append(log.getTargetName() != null ? log.getTargetName() : "").append(",");
-                writer.append(log.getOperationResult() == 1 ? "成功" : "失败").append(",");
-                writer.append(log.getCreateTime() != null ?
-                    new SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(log.getCreateTime()) : "").append(",");
-                writer.append(log.getClientIp() != null ? log.getClientIp() : "").append("\n");
-            }
-        }
-
-        return filePath;
-    }
-
-    private String exportToExcel(List<PermissionOperationLog> logs, String fileName) {
-        // TODO: 实现Excel导出功能，需要引入POI库
-        // 这里简化实现，返回CSV格式
-        try {
-            return exportToCsv(logs, fileName + "_excel");
-        } catch (IOException e) {
-            log.error("导出Excel失败", e);
-            throw new BusinessException(ErrorCode.SYSTEM_ERROR, "导出Excel失败");
-        }
-    }
 }

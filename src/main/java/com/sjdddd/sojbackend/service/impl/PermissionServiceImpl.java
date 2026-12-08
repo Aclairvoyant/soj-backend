@@ -6,24 +6,26 @@ import com.sjdddd.sojbackend.exception.BusinessException;
 import com.sjdddd.sojbackend.exception.ThrowUtils;
 import com.sjdddd.sojbackend.manager.PermissionCacheManager;
 import com.sjdddd.sojbackend.mapper.*;
-import com.sjdddd.sojbackend.model.dto.permission.BatchPermissionUpdateDTO;
+import com.sjdddd.sojbackend.model.vo.permission.BatchRoleResult;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import com.sjdddd.sojbackend.model.dto.permission.UserPermissionDTO;
 import com.sjdddd.sojbackend.model.entity.*;
-import com.sjdddd.sojbackend.model.enums.UserRoleEnum;
 import com.sjdddd.sojbackend.model.vo.permission.PermissionActionVO;
 import com.sjdddd.sojbackend.model.vo.permission.PermissionModuleVO;
 import com.sjdddd.sojbackend.model.vo.permission.UserPermissionVO;
 import com.sjdddd.sojbackend.service.PermissionLogService;
 import com.sjdddd.sojbackend.service.PermissionService;
+import com.sjdddd.sojbackend.utils.RedisKeyScanner;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.BeanUtils;
 import org.springframework.data.redis.core.RedisTemplate;
-import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import javax.annotation.Resource;
+import jakarta.annotation.Resource;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
@@ -40,6 +42,9 @@ public class PermissionServiceImpl implements PermissionService {
 
     @Resource
     private UserMapper userMapper;
+
+    @Resource
+    private TransactionTemplate transactionTemplate;
 
     @Resource
     private PermissionRoleMapper permissionRoleMapper;
@@ -61,6 +66,9 @@ public class PermissionServiceImpl implements PermissionService {
 
     @Resource
     private RedisTemplate<String, Object> redisTemplate;
+
+    @Resource
+    private RedisKeyScanner redisKeyScanner;
 
     @Resource
     private PermissionCacheManager permissionCacheManager;
@@ -192,36 +200,39 @@ public class PermissionServiceImpl implements PermissionService {
         }
 
         try {
-            // 获取用户信息
-            User user = userMapper.selectById(userId);
-            ThrowUtils.throwIf(user == null, ErrorCode.NOT_FOUND_ERROR, "用户不存在");
-
-            // 获取新角色信息
+            // Lock both identities in a consistent order so a concurrent role change
+            // cannot invalidate either the operator's authority or the target hierarchy.
+            List<User> users = userMapper.selectList(new QueryWrapper<User>()
+                    .in("id", List.of(operatorId, userId)).orderByAsc("id").last("FOR UPDATE"));
+            User operator = users.stream().filter(u -> operatorId.equals(u.getId())).findFirst().orElse(null);
+            User user = users.stream().filter(u -> userId.equals(u.getId())).findFirst().orElse(null);
+            ThrowUtils.throwIf(operator == null || user == null, ErrorCode.NOT_FOUND_ERROR, "用户不存在");
+            PermissionRole actor = permissionRoleMapper.selectByRoleCode(operator.getUserRole());
+            PermissionRole target = permissionRoleMapper.selectByRoleCode(user.getUserRole());
             PermissionRole newRole = permissionRoleMapper.selectByRoleCode(roleCode);
-            ThrowUtils.throwIf(newRole == null, ErrorCode.PARAMS_ERROR, "角色不存在");
-
-            // 检查操作权限
-            ThrowUtils.throwIf(!canOperateOnUser(operatorId, userId, "CHANGE_ROLE"),
-                              ErrorCode.NO_AUTH_ERROR, "无权限执行此操作");
-
-            // 保存原角色信息用于日志
-            UserRoleEnum oldRoleEnum = UserRoleEnum.getEnumByValue(user.getUserRole());
-            String oldRoleCode = oldRoleEnum != null ? oldRoleEnum.getValue() : "unknown";
-
-            // 更新用户角色
-            UserRoleEnum newRoleEnum = UserRoleEnum.getEnumByText(roleCode);
-            ThrowUtils.throwIf(newRoleEnum == null, ErrorCode.PARAMS_ERROR, "无效的角色代码");
-
+            ThrowUtils.throwIf(newRole == null || !Integer.valueOf(1).equals(newRole.getStatus()),
+                    ErrorCode.PARAMS_ERROR, "目标角色不存在或已禁用");
+            ThrowUtils.throwIf(actor == null || !Integer.valueOf(1).equals(actor.getStatus()) || target == null,
+                    ErrorCode.NO_AUTH_ERROR, "角色不可用");
+            if (!"super_admin".equals(actor.getRoleCode())) {
+                ThrowUtils.throwIf("ban".equals(actor.getRoleCode()) || actor.getRoleLevel() <= target.getRoleLevel()
+                                || actor.getRoleLevel() <= newRole.getRoleLevel() || "super_admin".equals(newRole.getRoleCode())
+                                || !checkRolePermission(actor.getRoleCode(), "user_manage:edit"),
+                        ErrorCode.NO_AUTH_ERROR, "无权变更该用户或授予该角色");
+            }
+            String oldRoleCode = user.getUserRole();
             User updateUser = new User();
             updateUser.setId(userId);
-            updateUser.setUserRole(newRoleEnum.getValue());
-            updateUser.setPermissionVersion(user.getPermissionVersion() + 1);
+            updateUser.setUserRole(newRole.getRoleCode());
+            updateUser.setRoleId(newRole.getId());
+            updateUser.setPermissionVersion(Objects.requireNonNullElse(user.getPermissionVersion(), 0) + 1);
             updateUser.setUpdateTime(new Date());
-
             int result = userMapper.updateById(updateUser);
             if (result > 0) {
                 // 清除权限缓存
-                permissionCacheManager.clearAllUserRelatedCache(userId);
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override public void afterCommit() { permissionCacheManager.clearAllUserRelatedCache(userId); }
+                });
 
                 // 记录操作日志
                 permissionLogService.recordRoleChangeLog(operatorId, userId, oldRoleCode, roleCode, reason, null);
@@ -236,58 +247,6 @@ public class PermissionServiceImpl implements PermissionService {
         } catch (Exception e) {
             log.error("修改用户角色失败, userId: {}, roleCode: {}", userId, roleCode, e);
             throw new BusinessException(ErrorCode.SYSTEM_ERROR, "修改用户角色失败");
-        }
-    }
-
-    @Override
-    @Async
-    public String batchUpdateUserPermissions(BatchPermissionUpdateDTO batchUpdateDTO, Long operatorId) {
-        // 生成任务ID
-        String taskId = "permission_batch_" + System.currentTimeMillis();
-
-        try {
-            List<Long> userIds = batchUpdateDTO.getUserIds();
-            String operation = batchUpdateDTO.getOperation();
-            String roleCode = batchUpdateDTO.getRoleCode();
-
-            log.info("开始批量权限操作, taskId: {}, userIds: {}, operation: {}", taskId, userIds.size(), operation);
-
-            int successCount = 0;
-            int failCount = 0;
-
-            for (Long userId : userIds) {
-                try {
-                    boolean success = false;
-                    switch (operation) {
-                        case "change_role":
-                            success = changeUserRole(userId, roleCode, operatorId, batchUpdateDTO.getReason());
-                            break;
-                        default:
-                            log.warn("不支持的批量操作类型: {}", operation);
-                            failCount++;
-                            continue;
-                    }
-
-                    if (success) {
-                        successCount++;
-                    } else {
-                        failCount++;
-                    }
-
-                } catch (Exception e) {
-                    log.error("批量操作失败, userId: {}, operation: {}", userId, operation, e);
-                    failCount++;
-                }
-            }
-
-            log.info("批量权限操作完成, taskId: {}, 成功: {}, 失败: {}", taskId, successCount, failCount);
-
-            // 这里可以通过消息队列或其他方式通知前端任务完成状态
-            return taskId;
-
-        } catch (Exception e) {
-            log.error("批量权限操作异常, taskId: {}", taskId, e);
-            return taskId;
         }
     }
 
@@ -501,17 +460,7 @@ public class PermissionServiceImpl implements PermissionService {
             return false;
         }
 
-        // 解析权限代码：如果是 "module:action" 格式，提取 action 部分
-        String actualActionCode = actionCode;
-        if (actionCode.contains(":")) {
-            String[] parts = actionCode.split(":");
-            if (parts.length == 2) {
-                actualActionCode = parts[1]; // 提取 action 部分
-                log.debug("解析权限代码: {} -> {}", actionCode, actualActionCode);
-            }
-        }
-
-        // 从缓存获取角色权限
+        // 从缓存获取角色权限（完整 "module:action" 格式）
         Set<String> rolePermissions = permissionCacheManager.getRolePermissionFromCache(roleCode);
 
         if (rolePermissions == null) {
@@ -522,10 +471,21 @@ public class PermissionServiceImpl implements PermissionService {
             }
         }
 
-        boolean hasPermission = rolePermissions != null && rolePermissions.contains(actualActionCode);
-        log.debug("权限检查结果: roleCode={}, originalAction={}, actualAction={}, hasPermission={}", 
-                 roleCode, actionCode, actualActionCode, hasPermission);
-        
+        if (rolePermissions == null || rolePermissions.isEmpty()) {
+            log.debug("权限检查结果: roleCode={}, actionCode={}, hasPermission=false (无角色权限)", roleCode, actionCode);
+            return false;
+        }
+
+        // 严禁剥离模块前缀：必须匹配完整的 "module:action"，或显式通配符 "*:*" / "module:*"
+        boolean hasPermission = rolePermissions.contains(actionCode) || rolePermissions.contains("*:*");
+        if (!hasPermission && actionCode.contains(":")) {
+            String modulePrefix = actionCode.substring(0, actionCode.indexOf(':'));
+            hasPermission = rolePermissions.contains(modulePrefix + ":*");
+        }
+
+        log.debug("权限检查结果: roleCode={}, actionCode={}, hasPermission={}",
+                 roleCode, actionCode, hasPermission);
+
         return hasPermission;
     }
 
@@ -780,20 +740,28 @@ public class PermissionServiceImpl implements PermissionService {
     }
 
     @Override
-    public String batchUpdateUserRoles(List<Long> userIds, String targetRoleCode, Long operatorId, String reason) {
+    public BatchRoleResult batchUpdateUserRoles(List<Long> userIds, String targetRoleCode, Long operatorId, String reason) {
         // 参数验证
         ThrowUtils.throwIf(userIds == null || userIds.isEmpty(), ErrorCode.PARAMS_ERROR, "用户ID列表不能为空");
         ThrowUtils.throwIf(StringUtils.isBlank(targetRoleCode), ErrorCode.PARAMS_ERROR, "目标角色代码不能为空");
         ThrowUtils.throwIf(operatorId == null, ErrorCode.PARAMS_ERROR, "操作人ID不能为空");
 
-        // 使用现有的批量更新方法
-        BatchPermissionUpdateDTO batchUpdateDTO = new BatchPermissionUpdateDTO();
-        batchUpdateDTO.setUserIds(userIds);
-        batchUpdateDTO.setOperation("change_role");
-        batchUpdateDTO.setRoleCode(targetRoleCode);
-        batchUpdateDTO.setReason(reason);
-
-        return batchUpdateUserPermissions(batchUpdateDTO, operatorId);
+        List<String> succeeded = new ArrayList<>();
+        List<BatchRoleResult.Failure> failed = new ArrayList<>();
+        for (Long id : new LinkedHashSet<>(userIds)) {
+            try {
+                boolean changed = Boolean.TRUE.equals(transactionTemplate.execute(tx ->
+                        changeUserRole(id, targetRoleCode, operatorId, reason)));
+                if (changed) succeeded.add(String.valueOf(id));
+                else failed.add(new BatchRoleResult.Failure(String.valueOf(id), "角色未更新"));
+            } catch (BusinessException e) {
+                failed.add(new BatchRoleResult.Failure(String.valueOf(id), e.getMessage()));
+            } catch (RuntimeException e) {
+                log.error("批量角色更新失败，用户 ID: {}", id, e);
+                failed.add(new BatchRoleResult.Failure(String.valueOf(id), "更新失败"));
+            }
+        }
+        return new BatchRoleResult(succeeded, failed);
     }
 
     @Override
@@ -1037,7 +1005,7 @@ public class PermissionServiceImpl implements PermissionService {
      */
     private void clearCacheByPattern(String pattern) {
         try {
-            Set<String> keys = redisTemplate.keys(pattern);
+            Set<String> keys = redisKeyScanner.scanKeys(pattern);
             if (keys != null && !keys.isEmpty()) {
                 redisTemplate.delete(keys);
                 log.info("按模式清理缓存完成, pattern: {}, 清理数量: {}", pattern, keys.size());

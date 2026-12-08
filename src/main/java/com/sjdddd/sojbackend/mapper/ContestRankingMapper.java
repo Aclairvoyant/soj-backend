@@ -12,6 +12,11 @@ import java.util.List;
  */
 @Mapper
 public interface ContestRankingMapper extends BaseMapper<ContestRanking> {
+    @org.apache.ibatis.annotations.Select("SELECT * FROM contest_ranking WHERE contestId=#{contestId} AND userId=#{userId} AND isVirtual=#{isVirtual} LIMIT 1")
+    ContestRanking selectIncludingDeleted(@Param("contestId") Long contestId,@Param("userId") Long userId,@Param("isVirtual") Integer isVirtual);
+    @org.apache.ibatis.annotations.Update("UPDATE contest_ranking SET isDelete=0, `rank`=#{rank}, totalScore=#{totalScore}, totalTime=#{totalTime}, solvedCount=#{solvedCount}, problemScores=#{problemScores}, virtualParticipationId=#{virtualParticipationId}, lastSubmitTime=#{lastSubmitTime}, updateTime=NOW() WHERE id=#{id}")
+    int restore(ContestRanking ranking);
+
     
     /**
      * 根据比赛ID获取排名列表

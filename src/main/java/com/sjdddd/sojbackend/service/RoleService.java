@@ -1,6 +1,6 @@
 package com.sjdddd.sojbackend.service;
 
-import com.baomidou.mybatisplus.extension.service.IService;
+import com.baomidou.mybatisplus.spring.service.IService;
 import com.sjdddd.sojbackend.model.entity.PermissionRole;
 import com.sjdddd.sojbackend.model.dto.permission.RolePermissionDTO;
 import com.sjdddd.sojbackend.model.vo.permission.RoleManagementVO;

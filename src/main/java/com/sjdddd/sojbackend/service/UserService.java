@@ -1,7 +1,7 @@
 package com.sjdddd.sojbackend.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
-import com.baomidou.mybatisplus.extension.service.IService;
+import com.baomidou.mybatisplus.spring.service.IService;
 import com.sjdddd.sojbackend.common.BaseResponse;
 import com.sjdddd.sojbackend.model.dto.user.UserForgetPasswordRequest;
 import com.sjdddd.sojbackend.model.dto.user.UserLoginByMailRequest;
@@ -10,7 +10,7 @@ import com.sjdddd.sojbackend.model.entity.User;
 import com.sjdddd.sojbackend.model.vo.LoginUserVO;
 import com.sjdddd.sojbackend.model.vo.UserVO;
 import java.util.List;
-import javax.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequest;
 
 /**
  * 用户服务
@@ -130,7 +130,7 @@ public interface UserService extends IService<User> {
      * @param mail
      * @return
      */
-    BaseResponse<String> sendMailCode(String mail);
+    BaseResponse<String> sendMailCode(String mail, String purpose);
 
 
     /**

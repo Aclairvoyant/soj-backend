@@ -9,13 +9,14 @@ import com.sjdddd.sojbackend.model.entity.User;
 import com.sjdddd.sojbackend.service.UserService;
 import com.sjdddd.sojbackend.service.WebSocketService;
 import com.sjdddd.sojbackend.websocket.ContestWebSocketHandler;
-import io.swagger.annotations.Api;
-import io.swagger.annotations.ApiOperation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import io.swagger.v3.oas.annotations.Operation;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.*;
+import tools.jackson.databind.ObjectMapper;
 
-import javax.annotation.Resource;
-import javax.servlet.http.HttpServletRequest;
+import jakarta.annotation.Resource;
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.Map;
 
 /**
@@ -23,7 +24,7 @@ import java.util.Map;
  */
 @RestController
 @RequestMapping("/websocket")
-@Api(tags = "WebSocket监控接口")
+@Tag(name = "WebSocket监控接口")
 @Slf4j
 @CrossOrigin
 public class WebSocketController {
@@ -34,15 +35,18 @@ public class WebSocketController {
     @Resource
     private UserService userService;
 
+    @Resource
+    private ObjectMapper objectMapper;
+
     /**
      * 获取WebSocket连接统计信息
      */
     @GetMapping("/stats")
-    @ApiOperation("获取WebSocket连接统计信息")
+    @Operation(summary = "获取WebSocket连接统计信息")
     public BaseResponse<Map<String, Object>> getConnectionStats(HttpServletRequest request) {
         // 检查权限：只有管理员可以查看连接统计
         User loginUser = userService.getLoginUser(request);
-        if (loginUser != null && !UserConstant.ADMIN_ROLE.equals(loginUser.getUserRole())) {
+        if (loginUser != null && !userService.isAdmin(loginUser)) {
             throw new BusinessException(ErrorCode.NO_AUTH_ERROR, "无权限查看连接统计");
         }
         
@@ -54,7 +58,7 @@ public class WebSocketController {
      * 获取指定比赛的连接数
      */
     @GetMapping("/contest/{contestId}/count")
-    @ApiOperation("获取指定比赛的连接数")
+    @Operation(summary = "获取指定比赛的连接数")
     public BaseResponse<Long> getContestConnectionCount(@PathVariable Long contestId) {
         if (contestId <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
@@ -68,7 +72,7 @@ public class WebSocketController {
      * 向比赛推送测试消息
      */
     @PostMapping("/contest/{contestId}/test")
-    @ApiOperation("向比赛推送测试消息")
+    @Operation(summary = "向比赛推送测试消息")
     public BaseResponse<Boolean> sendTestMessage(@PathVariable Long contestId,
                                                 @RequestBody Map<String, Object> message,
                                                 HttpServletRequest request) {
@@ -78,7 +82,7 @@ public class WebSocketController {
         
         // 检查权限：只有管理员可以发送测试消息
         User loginUser = userService.getLoginUser(request);
-        if (!UserConstant.ADMIN_ROLE.equals(loginUser.getUserRole())) {
+        if (!userService.isAdmin(loginUser)) {
             throw new BusinessException(ErrorCode.NO_AUTH_ERROR, "无权限发送测试消息");
         }
         
@@ -90,7 +94,7 @@ public class WebSocketController {
      * 关闭指定比赛的所有WebSocket连接
      */
     @PostMapping("/contest/{contestId}/close")
-    @ApiOperation("关闭指定比赛的所有WebSocket连接")
+    @Operation(summary = "关闭指定比赛的所有WebSocket连接")
     public BaseResponse<Boolean> closeContestConnections(@PathVariable Long contestId,
                                                         HttpServletRequest request) {
         if (contestId <= 0) {
@@ -99,7 +103,7 @@ public class WebSocketController {
         
         // 检查权限：只有管理员可以关闭连接
         User loginUser = userService.getLoginUser(request);
-        if (!UserConstant.ADMIN_ROLE.equals(loginUser.getUserRole())) {
+        if (!userService.isAdmin(loginUser)) {
             throw new BusinessException(ErrorCode.NO_AUTH_ERROR, "无权限关闭连接");
         }
         
@@ -111,7 +115,7 @@ public class WebSocketController {
      * 向比赛广播消息
      */
     @PostMapping("/contest/{contestId}/broadcast")
-    @ApiOperation("向比赛广播消息")
+    @Operation(summary = "向比赛广播消息")
     public BaseResponse<Boolean> broadcastToContest(@PathVariable Long contestId,
                                                    @RequestBody Map<String, Object> message,
                                                    HttpServletRequest request) {
@@ -121,7 +125,7 @@ public class WebSocketController {
         
         // 检查权限：只有管理员可以广播消息
         User loginUser = userService.getLoginUser(request);
-        if (!UserConstant.ADMIN_ROLE.equals(loginUser.getUserRole())) {
+        if (!userService.isAdmin(loginUser)) {
             throw new BusinessException(ErrorCode.NO_AUTH_ERROR, "无权限广播消息");
         }
         
@@ -133,7 +137,7 @@ public class WebSocketController {
      * 推送排名更新
      */
     @PostMapping("/contest/{contestId}/ranking")
-    @ApiOperation("推送排名更新")
+    @Operation(summary = "推送排名更新")
     public BaseResponse<Boolean> pushRankingUpdate(@PathVariable Long contestId,
                                                   @RequestBody Object ranking,
                                                   HttpServletRequest request) {
@@ -143,7 +147,7 @@ public class WebSocketController {
         
         // 检查权限：只有管理员可以推送排名更新
         User loginUser = userService.getLoginUser(request);
-        if (!UserConstant.ADMIN_ROLE.equals(loginUser.getUserRole())) {
+        if (!userService.isAdmin(loginUser)) {
             throw new BusinessException(ErrorCode.NO_AUTH_ERROR, "无权限推送排名更新");
         }
         
@@ -155,7 +159,7 @@ public class WebSocketController {
      * 推送比赛状态更新
      */
     @PostMapping("/contest/{contestId}/status")
-    @ApiOperation("推送比赛状态更新")
+    @Operation(summary = "推送比赛状态更新")
     public BaseResponse<Boolean> pushContestStatusUpdate(@PathVariable Long contestId,
                                                         @RequestBody Object status,
                                                         HttpServletRequest request) {
@@ -165,7 +169,7 @@ public class WebSocketController {
         
         // 检查权限：只有管理员可以推送状态更新
         User loginUser = userService.getLoginUser(request);
-        if (!UserConstant.ADMIN_ROLE.equals(loginUser.getUserRole())) {
+        if (!userService.isAdmin(loginUser)) {
             throw new BusinessException(ErrorCode.NO_AUTH_ERROR, "无权限推送状态更新");
         }
         
@@ -177,7 +181,7 @@ public class WebSocketController {
      * 向指定用户推送消息
      */
     @PostMapping("/contest/{contestId}/user/{userId}")
-    @ApiOperation("向指定用户推送消息")
+    @Operation(summary = "向指定用户推送消息")
     public BaseResponse<Boolean> sendToUser(@PathVariable Long contestId,
                                            @PathVariable Long userId,
                                            @RequestBody Object message,
@@ -188,11 +192,11 @@ public class WebSocketController {
         
         // 检查权限：只有管理员可以向用户推送消息
         User loginUser = userService.getLoginUser(request);
-        if (!UserConstant.ADMIN_ROLE.equals(loginUser.getUserRole())) {
+        if (!userService.isAdmin(loginUser)) {
             throw new BusinessException(ErrorCode.NO_AUTH_ERROR, "无权限向用户推送消息");
         }
         
-        String messageString = com.alibaba.fastjson.JSON.toJSONString(
+        String messageString = objectMapper.writeValueAsString(
             ContestWebSocketHandler.createMessage("admin_message", "success", message)
         );
         ContestWebSocketHandler.sendToUser(contestId, userId, messageString);

@@ -1,7 +1,6 @@
 package com.sjdddd.sojbackend.model.vo;
 
 import cn.hutool.json.JSONUtil;
-import com.google.gson.reflect.TypeToken;
 import com.sjdddd.sojbackend.model.dto.question.JudgeConfig;
 import com.sjdddd.sojbackend.model.entity.Question;
 import lombok.Data;

@@ -2,7 +2,7 @@ package com.sjdddd.sojbackend.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
 import com.sjdddd.sojbackend.common.ErrorCode;
 import com.sjdddd.sojbackend.constant.CommonConstant;
 import com.sjdddd.sojbackend.constant.ContestConstant;
@@ -34,8 +34,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.DigestUtils;
 
-import javax.annotation.Resource;
-import javax.servlet.http.HttpServletRequest;
+import jakarta.annotation.Resource;
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Date;
@@ -65,8 +65,18 @@ public class ContestServiceImpl extends ServiceImpl<ContestMapper, Contest> impl
     @Lazy
     private ContestRegistrationService contestRegistrationService;
 
+    @Resource @Lazy private com.sjdddd.sojbackend.service.ContestAccessService accessService;
+    @Resource private com.sjdddd.sojbackend.mapper.ContestQuestionMapper questionMapper;
+    @Resource @Lazy private com.sjdddd.sojbackend.service.ContestSubmissionService submissionService;
+    @Resource @Lazy private com.sjdddd.sojbackend.service.ContestRankingService rankingService;
+    @Resource @Lazy private com.sjdddd.sojbackend.service.ContestVirtualParticipationService virtualService;
+
     @Override
     public void validContest(Contest contest, boolean add) {
+        validateContest(contest, add, false);
+    }
+
+    private void validateContest(Contest contest, boolean add, boolean preserveElapsedDuration) {
         if (contest == null) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
@@ -103,14 +113,18 @@ public class ContestServiceImpl extends ServiceImpl<ContestMapper, Contest> impl
             }
             long duration = endTime.getTime() - startTime.getTime();
             long durationMinutes = duration / 60000;
-            if (durationMinutes < ContestConstant.MIN_CONTEST_DURATION) {
+            if (!preserveElapsedDuration && durationMinutes < ContestConstant.MIN_CONTEST_DURATION) {
                 throw new BusinessException(ErrorCode.PARAMS_ERROR, "比赛时长不能少于30分钟");
             }
             if (durationMinutes > ContestConstant.MAX_CONTEST_DURATION) {
-                throw new BusinessException(ErrorCode.PARAMS_ERROR, "比赛时长不能超过300分钟");
+                throw new BusinessException(ErrorCode.PARAMS_ERROR, "比赛时长不能超过1440分钟");
             }
         }
 
+        ThrowUtils.throwIf(contest.getRegisterStartTime() != null && contest.getRegisterEndTime() != null
+                && contest.getRegisterEndTime().before(contest.getRegisterStartTime()), ErrorCode.PARAMS_ERROR, "报名时间范围错误");
+        ThrowUtils.throwIf(contest.getVirtualStartTime() != null && contest.getVirtualEndTime() != null
+                && contest.getVirtualEndTime().before(contest.getVirtualStartTime()), ErrorCode.PARAMS_ERROR, "虚拟参赛时间范围错误");
         // 校验其他参数
         if (contest.getMaxParticipants() != null && contest.getMaxParticipants() <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "最大参赛人数必须大于0");
@@ -143,20 +157,29 @@ public class ContestServiceImpl extends ServiceImpl<ContestMapper, Contest> impl
         queryWrapper.eq(ObjectUtils.isNotEmpty(id), "id", id);
         queryWrapper.like(StringUtils.isNotBlank(title), "title", title);
         queryWrapper.eq(ObjectUtils.isNotEmpty(contestType), "type", contestType);
-        queryWrapper.eq(ObjectUtils.isNotEmpty(status), "status", status);
+        if (status != null) {
+            Date now = new Date();
+            if (status == 0) queryWrapper.gt("startTime",now);
+            else if (status == 1) queryWrapper.le("startTime",now).gt("endTime",now);
+            else if (status == 2) queryWrapper.le("endTime",now);
+        }
         queryWrapper.eq(ObjectUtils.isNotEmpty(isPublic), "isPublic", isPublic);
         queryWrapper.eq(ObjectUtils.isNotEmpty(creatorId), "creatorId", creatorId);
         queryWrapper.ge(ObjectUtils.isNotEmpty(startTimeFrom), "startTime", startTimeFrom);
         queryWrapper.le(ObjectUtils.isNotEmpty(startTimeTo), "startTime", startTimeTo);
         queryWrapper.eq(ObjectUtils.isNotEmpty(allowVirtual), "allowVirtual", allowVirtual);
         queryWrapper.eq("isDelete", false);
-        queryWrapper.orderBy(SqlUtils.validSortField(sortField), sortOrder.equals(CommonConstant.SORT_ORDER_ASC), sortField);
+        queryWrapper.orderBy(SqlUtils.validSortField(sortField), CommonConstant.SORT_ORDER_ASC.equals(sortOrder), sortField);
 
         return queryWrapper;
     }
 
     @Override
     public ContestVO getContestVO(Contest contest, HttpServletRequest request) {
+        return buildContestVO(contest,request,true);
+    }
+
+    private ContestVO buildContestVO(Contest contest, HttpServletRequest request, boolean includeQuestions) {
         ContestVO contestVO = new ContestVO();
         BeanUtils.copyProperties(contest, contestVO);
 
@@ -188,168 +211,40 @@ public class ContestServiceImpl extends ServiceImpl<ContestMapper, Contest> impl
         contestVO.setParticipantCount(participantCount);
 
         // 5. 检查当前用户状态
-        User loginUser = userService.getLoginUser(request);
+        User loginUser = request == null ? null : userService.getLoginUserPermitNull(request);
         if (loginUser != null) {
             // 检查是否已报名
             boolean isRegistered = contestRegistrationService.isRegistered(contest.getId(), loginUser.getId());
             contestVO.setIsRegistered(isRegistered);
 
             // 检查是否可以报名
-            boolean canRegister = canRegisterContest(contest, loginUser.getId());
+            boolean canRegister = contestRegistrationService.canRegister(contest.getId(), loginUser.getId());
             contestVO.setCanRegister(canRegister);
 
             // 检查是否可以开始虚拟参赛
-            boolean canStartVirtual = canStartVirtualContest(contest, loginUser.getId());
+            boolean canStartVirtual = virtualService.canStartVirtualParticipation(contest.getId(), loginUser.getId());
             contestVO.setCanStartVirtual(canStartVirtual);
         }
 
+        if (includeQuestions && canViewContestQuestions(contest, loginUser)) {
+            contestVO.setQuestions(contestQuestionService.getContestQuestionVOList(contest.getId(), false));
+        }
         return contestVO;
     }
 
     @Override
-    public Page<ContestVO> getContestVOPage(Page<Contest> contestPage, HttpServletRequest request) {
-        List<Contest> contestList = contestPage.getRecords();
-        Page<ContestVO> contestVOPage = new Page<>(contestPage.getCurrent(), contestPage.getSize(), contestPage.getTotal());
-        if (contestList.isEmpty()) {
-            return contestVOPage;
-        }
-
-        // 1. 关联查询用户信息
-        List<Long> creatorIdList = contestList.stream()
-                .map(Contest::getCreatorId)
-                .collect(Collectors.toList());
-        Map<Long, List<User>> userIdUserListMap = userService.listByIds(creatorIdList).stream()
-                .collect(Collectors.groupingBy(User::getId));
-
-        // 2. 关联查询比赛题目信息
-        List<Long> contestIdList = contestList.stream()
-                .map(Contest::getId)
-                .collect(Collectors.toList());
-        Map<Long, List<ContestQuestion>> contestQuestionMap = contestQuestionService.getQuestionsByContestIds(contestIdList);
-
-        // 3. 填充信息
-        List<ContestVO> contestVOList = contestList.stream().map(contest -> {
-            ContestVO contestVO = new ContestVO();
-            BeanUtils.copyProperties(contest, contestVO);
-
-            // 手动设置字段名不匹配的属性
-            contestVO.setContestType(contest.getType());
-
-            Long creatorId = contest.getCreatorId();
-            User creator = null;
-            if (userIdUserListMap.containsKey(creatorId)) {
-                creator = userIdUserListMap.get(creatorId).get(0);
-            }
-            contestVO.setCreator(userService.getUserVO(creator));
-
-            // 设置赛制类型名称
-            ContestTypeEnum contestTypeEnum = ContestTypeEnum.getByCode(contest.getType());
-            if (contestTypeEnum != null) {
-                contestVO.setContestTypeName(contestTypeEnum.getName());
-            }
-
-            // 设置比赛状态
-            ContestStatusEnum statusEnum = ContestStatusEnum.getStatusByTime(contest.getStartTime(), contest.getEndTime());
-            contestVO.setStatus(statusEnum.getCode());
-            contestVO.setStatusName(statusEnum.getName());
-
-            // 获取参赛人数
-            int participantCount = contestRegistrationService.getParticipantCount(contest.getId());
-            contestVO.setParticipantCount(participantCount);
-
-            // 设置比赛题目
-            List<ContestQuestion> contestQuestions = contestQuestionMap.get(contest.getId());
-            if (contestQuestions != null) {
-                contestVO.setQuestions(contestQuestionService.getContestQuestionVOList(contestQuestions));
-            }
-
-            // 设置用户状态信息
-            if (request != null) {
-                User loginUser = userService.getLoginUser(request);
-                if (loginUser != null) {
-                    // 检查是否已报名
-                    boolean isRegistered = contestRegistrationService.isRegistered(contest.getId(), loginUser.getId());
-                    contestVO.setIsRegistered(isRegistered);
-
-                    // 检查是否可以报名
-                    boolean canRegister = canRegisterContest(contest, loginUser.getId());
-                    contestVO.setCanRegister(canRegister);
-
-                    // 检查是否可以开始虚拟参赛
-                    boolean canStartVirtual = canStartVirtualContest(contest, loginUser.getId());
-                    contestVO.setCanStartVirtual(canStartVirtual);
-                }
-            }
-
-            return contestVO;
-        }).collect(Collectors.toList());
-
-        contestVOPage.setRecords(contestVOList);
-        return contestVOPage;
+    public Page<ContestVO> getContestVOPage(Page<Contest> page, HttpServletRequest request) {
+        Page<ContestVO> result = new Page<>(page.getCurrent(), page.getSize(), page.getTotal());
+        result.setRecords(getContestVOList(page.getRecords(), request));
+        return result;
     }
 
     @Override
-    public List<ContestVO> getContestVOList(List<Contest> contestList, HttpServletRequest request) {
-        if (contestList.isEmpty()) {
-            return new ArrayList<>();
-        }
-
-        // 1. 关联查询用户信息
-        List<Long> creatorIdList = contestList.stream()
-                .map(Contest::getCreatorId)
-                .collect(Collectors.toList());
-        Map<Long, List<User>> userIdUserListMap = userService.listByIds(creatorIdList).stream()
-                .collect(Collectors.groupingBy(User::getId));
-
-        // 2. 填充信息
-        return contestList.stream().map(contest -> {
-            ContestVO contestVO = new ContestVO();
-            BeanUtils.copyProperties(contest, contestVO);
-
-            // 手动设置字段名不匹配的属性
-            contestVO.setContestType(contest.getType());
-
-            Long creatorId = contest.getCreatorId();
-            User creator = null;
-            if (userIdUserListMap.containsKey(creatorId)) {
-                creator = userIdUserListMap.get(creatorId).get(0);
-            }
-            contestVO.setCreator(userService.getUserVO(creator));
-
-            // 设置赛制类型名称
-            ContestTypeEnum contestTypeEnum = ContestTypeEnum.getByCode(contest.getType());
-            if (contestTypeEnum != null) {
-                contestVO.setContestTypeName(contestTypeEnum.getName());
-            }
-
-            // 设置比赛状态
-            ContestStatusEnum statusEnum = ContestStatusEnum.getStatusByTime(contest.getStartTime(), contest.getEndTime());
-            contestVO.setStatus(statusEnum.getCode());
-            contestVO.setStatusName(statusEnum.getName());
-
-            // 获取参赛人数
-            int participantCount = contestRegistrationService.getParticipantCount(contest.getId());
-            contestVO.setParticipantCount(participantCount);
-
-            // 设置用户状态信息
-            if (request != null) {
-                User loginUser = userService.getLoginUser(request);
-                if (loginUser != null) {
-                    // 检查是否已报名
-                    boolean isRegistered = contestRegistrationService.isRegistered(contest.getId(), loginUser.getId());
-                    contestVO.setIsRegistered(isRegistered);
-
-                    // 检查是否可以报名
-                    boolean canRegister = canRegisterContest(contest, loginUser.getId());
-                    contestVO.setCanRegister(canRegister);
-
-                    // 检查是否可以开始虚拟参赛
-                    boolean canStartVirtual = canStartVirtualContest(contest, loginUser.getId());
-                    contestVO.setCanStartVirtual(canStartVirtual);
-                }
-            }
-
-            return contestVO;
+    public List<ContestVO> getContestVOList(List<Contest> contests, HttpServletRequest request) {
+        return contests.stream().map(c -> {
+            ContestVO vo = buildContestVO(c, request, false);
+            vo.setQuestions(null);
+            return vo;
         }).collect(Collectors.toList());
     }
 
@@ -363,8 +258,16 @@ public class ContestServiceImpl extends ServiceImpl<ContestMapper, Contest> impl
         // 2. 校验比赛信息
         validContest(contest, true);
 
+        validateQuestions(questionIds, questionScores);
+        if (contest.getIsPublic() == null) contest.setIsPublic(ContestConstant.CONTEST_PUBLIC);
+        ThrowUtils.throwIf(Integer.valueOf(0).equals(contest.getIsPublic()) && StringUtils.isBlank(contest.getPassword()),
+                ErrorCode.PARAMS_ERROR, "私有比赛必须设置密码");
+        contest.setDuration((int)((contest.getEndTime().getTime() - contest.getStartTime().getTime()) / 60000));
+        contest.setRevealStatus(Integer.valueOf(ContestConstant.TYPE_ACM).equals(contest.getType()) ? 1 : 0);
+        contest.setRevealedUserIds("[]");
+        contest.setRatingSettled(0);
         // 3. 加密密码（如果是私有比赛且有密码）
-        if (contest.getIsPublic() == ContestConstant.CONTEST_PRIVATE && StringUtils.isNotBlank(contest.getPassword())) {
+        if (Integer.valueOf(ContestConstant.CONTEST_PRIVATE).equals(contest.getIsPublic()) && StringUtils.isNotBlank(contest.getPassword())) {
             String encryptPassword = DigestUtils.md5DigestAsHex((SALT + contest.getPassword()).getBytes());
             contest.setPassword(encryptPassword);
         }
@@ -409,14 +312,29 @@ public class ContestServiceImpl extends ServiceImpl<ContestMapper, Contest> impl
         ThrowUtils.throwIf(contest == null, ErrorCode.PARAMS_ERROR);
         ThrowUtils.throwIf(contest.getId() == null, ErrorCode.PARAMS_ERROR, "比赛ID不能为空");
 
-        // 2. 校验比赛信息
-        validContest(contest, false);
-
-        // 3. 加密密码（如果是私有比赛且有新密码）
-        if (contest.getIsPublic() == ContestConstant.CONTEST_PRIVATE && StringUtils.isNotBlank(contest.getPassword())) {
-            String encryptPassword = DigestUtils.md5DigestAsHex((SALT + contest.getPassword()).getBytes());
-            contest.setPassword(encryptPassword);
+        if(questionIds != null) validateQuestions(questionIds,questionScores);
+        Contest existing = getOne(new QueryWrapper<Contest>().eq("id", contest.getId()).last("FOR UPDATE"));
+        ThrowUtils.throwIf(existing == null, ErrorCode.NOT_FOUND_ERROR, "比赛不存在");
+        // Validate a complete candidate while retaining omitted update fields.
+        Contest merged = new Contest();
+        BeanUtils.copyProperties(existing, merged);
+        org.springframework.beans.BeanWrapper wrapper = new org.springframework.beans.BeanWrapperImpl(contest);
+        for (var property : wrapper.getPropertyDescriptors()) {
+            String name = property.getName();
+            if (!"class".equals(name) && wrapper.isReadableProperty(name) && wrapper.isWritableProperty(name)) {
+                Object value = wrapper.getPropertyValue(name);
+                if (value != null && !"password".equals(name)) new org.springframework.beans.BeanWrapperImpl(merged).setPropertyValue(name, value);
+            }
         }
+        validateContest(merged, true, !new Date().before(existing.getEndTime())
+            && java.util.Objects.equals(existing.getStartTime(), merged.getStartTime())
+            && java.util.Objects.equals(existing.getEndTime(), merged.getEndTime()));
+        merged.setDuration((int)((merged.getEndTime().getTime() - merged.getStartTime().getTime()) / 60000));
+        if (StringUtils.isNotBlank(contest.getPassword()))
+            merged.setPassword(DigestUtils.md5DigestAsHex((SALT + contest.getPassword()).getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        ThrowUtils.throwIf(Integer.valueOf(0).equals(merged.getIsPublic()) && StringUtils.isBlank(merged.getPassword()),
+                ErrorCode.PARAMS_ERROR, "私有比赛必须设置密码");
+        contest = merged;
 
         // 4. 设置ACM赛制默认罚时
         if (contest.getType() != null && contest.getType().equals(ContestConstant.TYPE_ACM)) {
@@ -430,28 +348,25 @@ public class ContestServiceImpl extends ServiceImpl<ContestMapper, Contest> impl
         boolean result = this.updateById(contest);
         ThrowUtils.throwIf(!result, ErrorCode.OPERATION_ERROR, "更新比赛失败");
 
-        // 5. 更新比赛题目
-        if (questionIds != null && !questionIds.isEmpty()) {
-            // 删除原有题目
-            contestQuestionService.removeByContestId(contest.getId());
-
-            // 添加新题目
-            List<ContestQuestion> contestQuestions = new ArrayList<>();
-            for (int i = 0; i < questionIds.size(); i++) {
-                ContestQuestion contestQuestion = new ContestQuestion();
-                contestQuestion.setContestId(contest.getId());
-                contestQuestion.setQuestionId(questionIds.get(i));
-                contestQuestion.setSortOrder(i + 1);
-                if (questionScores != null && i < questionScores.size()) {
-                    contestQuestion.setScore(questionScores.get(i));
-                } else {
-                    contestQuestion.setScore(ContestConstant.FULL_SCORE);
-                }
-                contestQuestions.add(contestQuestion);
+        if (questionIds != null) {
+            validateQuestions(questionIds, questionScores);
+            var existingQuestions = questionMapper.selectIncludingDeleted(contest.getId());
+            for (ContestQuestion old : existingQuestions) {
+                if (!questionIds.contains(old.getQuestionId()) && !Integer.valueOf(1).equals(old.getIsDelete()))
+                    ThrowUtils.throwIf(!contestQuestionService.removeById(old.getId()), ErrorCode.OPERATION_ERROR, "移除比赛题目失败");
             }
-
-            boolean saveQuestions = contestQuestionService.saveBatch(contestQuestions);
-            ThrowUtils.throwIf(!saveQuestions, ErrorCode.OPERATION_ERROR, "保存比赛题目失败");
+            for (int i = 0; i < questionIds.size(); i++) {
+                final Long questionId = questionIds.get(i);
+                var old = existingQuestions.stream().filter(q -> questionId.equals(q.getQuestionId())).findFirst().orElse(null);
+                int score = questionScores != null && i < questionScores.size() ? questionScores.get(i) : ContestConstant.FULL_SCORE;
+                if (old != null) ThrowUtils.throwIf(questionMapper.restore(old.getId(), i + 1, score) != 1,
+                    ErrorCode.OPERATION_ERROR, "更新比赛题目失败");
+                else {
+                    ContestQuestion q = new ContestQuestion();
+                    q.setContestId(contest.getId()); q.setQuestionId(questionId); q.setSortOrder(i + 1); q.setScore(score);
+                    ThrowUtils.throwIf(!contestQuestionService.save(q), ErrorCode.OPERATION_ERROR, "保存比赛题目失败");
+                }
+            }
         }
 
         return true;
@@ -462,6 +377,11 @@ public class ContestServiceImpl extends ServiceImpl<ContestMapper, Contest> impl
     public boolean deleteContest(Long contestId) {
         ThrowUtils.throwIf(contestId == null, ErrorCode.PARAMS_ERROR, "比赛ID不能为空");
 
+        submissionService.remove(new QueryWrapper<com.sjdddd.sojbackend.model.entity.ContestSubmission>().eq("contestId",contestId));
+        rankingService.deleteContestRanking(contestId);
+        contestRegistrationService.remove(new QueryWrapper<ContestRegistration>().eq("contestId",contestId));
+        virtualService.remove(new QueryWrapper<com.sjdddd.sojbackend.model.entity.ContestVirtualParticipation>().eq("contestId",contestId));
+        // Settled rating history is an accounting ledger and is retained.
         // 1. 删除比赛
         boolean result = this.removeById(contestId);
         ThrowUtils.throwIf(!result, ErrorCode.OPERATION_ERROR, "删除比赛失败");
@@ -507,12 +427,12 @@ public class ContestServiceImpl extends ServiceImpl<ContestMapper, Contest> impl
         }
 
         // 公开比赛直接允许访问
-        if (contest.getIsPublic() == ContestConstant.CONTEST_PUBLIC) {
+        if (Integer.valueOf(ContestConstant.CONTEST_PUBLIC).equals(contest.getIsPublic())) {
             return true;
         }
 
         // 私有比赛需要密码
-        if (contest.getIsPublic() == ContestConstant.CONTEST_PRIVATE) {
+        if (Integer.valueOf(ContestConstant.CONTEST_PRIVATE).equals(contest.getIsPublic())) {
             if (StringUtils.isBlank(contest.getPassword()) || StringUtils.isBlank(password)) {
                 return false;
             }
@@ -533,38 +453,32 @@ public class ContestServiceImpl extends ServiceImpl<ContestMapper, Contest> impl
         Contest contest = this.getById(contestId);
         ThrowUtils.throwIf(contest == null, ErrorCode.NOT_FOUND_ERROR, "比赛不存在");
 
-        // 如果是管理员手动开启比赛（从待开始0变为进行中1）
-        if (contest.getStatus() == 0 && status == 1) {
-            // 更新开始时间为当前时间
-            Date now = new Date();
+        Date now = new Date();
+        ThrowUtils.throwIf(status < 0 || status > 2, ErrorCode.PARAMS_ERROR, "无效状态");
+        if (status == ContestConstant.STATUS_RUNNING && !Integer.valueOf(1).equals(contest.getStatus())) {
+            ThrowUtils.throwIf(!Integer.valueOf(0).equals(contest.getStatus()),ErrorCode.OPERATION_ERROR,"已结束的比赛不能重新开始");
+            long duration = contest.getEndTime().getTime() - contest.getStartTime().getTime();
             contest.setStartTime(now);
-
-            // 根据原定时长重新计算结束时间
-            Integer duration = contest.getDuration(); // 分钟
-            if (duration != null && duration > 0) {
-                Calendar calendar = Calendar.getInstance();
-                calendar.setTime(now);
-                calendar.add(Calendar.MINUTE, duration);
-                contest.setEndTime(calendar.getTime());
-            }
-
-            // 更新状态
-            contest.setStatus(status);
-
-            // 保存更新
-            return this.updateById(contest);
-        } else {
-            // 其他状态变更只更新状态字段
-            return this.baseMapper.updateStatus(contestId, status) > 0;
+            contest.setEndTime(new Date(now.getTime() + duration));
+        } else if (status == ContestConstant.STATUS_ENDED) {
+            ThrowUtils.throwIf(now.before(contest.getStartTime()), ErrorCode.OPERATION_ERROR, "尚未开始的比赛不能结束");
+            contest.setEndTime(now);
+            if(Integer.valueOf(1).equals(contest.getType()) && (contest.getRevealStatus()==null || contest.getRevealStatus()==0))contest.setRevealStatus(1);
+        } else if (status == ContestConstant.STATUS_WAITING) {
+            ThrowUtils.throwIf(!now.before(contest.getStartTime()), ErrorCode.OPERATION_ERROR, "请先调整比赛开始时间");
         }
+        contest.setStatus(status);
+        return updateById(contest);
     }
 
     @Override
+    @Transactional
     public boolean batchUpdateContestStatus(List<Long> contestIds, Integer status) {
         ThrowUtils.throwIf(contestIds == null || contestIds.isEmpty(), ErrorCode.PARAMS_ERROR, "比赛ID列表不能为空");
         ThrowUtils.throwIf(status == null, ErrorCode.PARAMS_ERROR, "状态不能为空");
 
-        return this.baseMapper.batchUpdateStatus(contestIds, status) > 0;
+        for (Long id : contestIds) updateContestStatus(id, status);
+        return true;
     }
 
     @Override
@@ -582,13 +496,13 @@ public class ContestServiceImpl extends ServiceImpl<ContestMapper, Contest> impl
         }
 
         // 创建者可以管理
-        if (contest.getCreatorId().equals(userId)) {
+        if (java.util.Objects.equals(contest.getCreatorId(), userId)) {
             return true;
         }
 
         // 管理员可以管理
         User user = userService.getById(userId);
-        return user != null && UserConstant.ADMIN_ROLE.equals(user.getUserRole());
+        return user != null && (UserConstant.ADMIN_ROLE.equals(user.getUserRole()) || UserConstant.SUPER_ADMIN_ROLE.equals(user.getUserRole()));
     }
 
     @Override
@@ -672,7 +586,7 @@ public class ContestServiceImpl extends ServiceImpl<ContestMapper, Contest> impl
         }
 
         // 检查是否允许虚拟参赛
-        if (contest.getAllowVirtual() != ContestConstant.VIRTUAL_ENABLED) {
+        if (!Integer.valueOf(ContestConstant.VIRTUAL_ENABLED).equals(contest.getAllowVirtual())) {
             return false;
         }
 
@@ -706,19 +620,19 @@ public class ContestServiceImpl extends ServiceImpl<ContestMapper, Contest> impl
         }
 
         // 管理员可以查看
-        if (user != null && UserConstant.ADMIN_ROLE.equals(user.getUserRole())) {
+        if (user != null && (UserConstant.ADMIN_ROLE.equals(user.getUserRole()) || UserConstant.SUPER_ADMIN_ROLE.equals(user.getUserRole()))) {
             return true;
         }
 
         // 比赛创建者可以查看
-        if (user != null && contest.getCreatorId().equals(user.getId())) {
+        if (user != null && java.util.Objects.equals(contest.getCreatorId(), user.getId())) {
             return true;
         }
 
         Date now = new Date();
 
         // 比赛开始后参赛者可以查看
-        if (now.after(contest.getStartTime())) {
+        if (!now.before(contest.getStartTime()) && accessService.canRead(contest, user)) {
             return true;
         }
 
@@ -738,6 +652,15 @@ public class ContestServiceImpl extends ServiceImpl<ContestMapper, Contest> impl
     @Override
     public int getContestQuestionCount(Long contestId) {
         return contestQuestionService.getContestQuestionCount(contestId);
+    }
+
+    private void validateQuestions(List<Long> ids, List<Integer> scores) {
+        ThrowUtils.throwIf(ids == null || ids.isEmpty() || ids.size() > ContestConstant.MAX_PROBLEMS_PER_CONTEST,
+                ErrorCode.PARAMS_ERROR, "比赛题目数量无效");
+        ThrowUtils.throwIf(new java.util.HashSet<>(ids).size() != ids.size(), ErrorCode.PARAMS_ERROR, "比赛题目不能重复");
+        ThrowUtils.throwIf(ids.stream().anyMatch(id -> id == null || id <= 0), ErrorCode.PARAMS_ERROR, "题目无效");
+        ThrowUtils.throwIf(scores != null && (scores.size() != ids.size() || scores.stream().anyMatch(v -> v == null || v <= 0)),
+                ErrorCode.PARAMS_ERROR, "题目分值无效");
     }
 
     @Override

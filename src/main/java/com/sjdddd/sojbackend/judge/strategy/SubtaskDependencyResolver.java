@@ -35,7 +35,7 @@ public class SubtaskDependencyResolver {
         // 1. 检测循环依赖
         if (hasCyclicDependency(subtaskConfigs)) {
             log.error("检测到子任务循环依赖，将忽略所有依赖关系");
-            return subtaskResults; // 返回原结果，不应用依赖
+            throw new IllegalArgumentException("子任务存在循环依赖");
         }
         
         // 2. 按拓扑顺序处理依赖关系
@@ -122,53 +122,17 @@ public class SubtaskDependencyResolver {
      * 获取拓扑排序顺序
      * 确保依赖的子任务先被处理
      */
-    private List<Integer> getTopologicalOrder(List<SubtaskConfig> subtaskConfigs) {
-        Map<Integer, List<Integer>> graph = buildDependencyGraph(subtaskConfigs);
-        Map<Integer, Integer> inDegree = new HashMap<>();
-        
-        // 计算入度
-        for (Integer subtask : graph.keySet()) {
-            inDegree.put(subtask, 0);
-        }
-        for (List<Integer> dependencies : graph.values()) {
-            for (Integer dependency : dependencies) {
-                inDegree.put(dependency, inDegree.getOrDefault(dependency, 0) + 1);
-            }
-        }
-        
-        // Kahn算法进行拓扑排序
-        Queue<Integer> queue = new LinkedList<>();
-        for (Map.Entry<Integer, Integer> entry : inDegree.entrySet()) {
-            if (entry.getValue() == 0) {
-                queue.offer(entry.getKey());
-            }
-        }
-        
-        List<Integer> topologicalOrder = new ArrayList<>();
-        while (!queue.isEmpty()) {
-            Integer current = queue.poll();
-            topologicalOrder.add(current);
-            
-            for (Integer dependency : graph.get(current)) {
-                inDegree.put(dependency, inDegree.get(dependency) - 1);
-                if (inDegree.get(dependency) == 0) {
-                    queue.offer(dependency);
-                }
-            }
-        }
-        
-        // 如果拓扑排序的结果长度不等于子任务数量，说明存在循环依赖
-        if (topologicalOrder.size() != graph.size()) {
-            log.warn("拓扑排序失败，可能存在循环依赖，使用默认顺序");
-            return subtaskConfigs.stream()
-                .map(SubtaskConfig::getSubtaskNumber)
-                .sorted()
-                .collect(Collectors.toList());
-        }
-        
-        return topologicalOrder;
+    public List<Integer> getTopologicalOrder(List<SubtaskConfig> configs) {
+        var dependencies=buildDependencyGraph(configs);
+        Map<Integer,List<Integer>> dependents=new HashMap<>();Map<Integer,Integer> degree=new HashMap<>();
+        for(Integer id:dependencies.keySet()){degree.put(id,dependencies.get(id).size());dependents.put(id,new ArrayList<>());}
+        dependencies.forEach((id,deps)->deps.forEach(dep->dependents.computeIfAbsent(dep,k->new ArrayList<>()).add(id)));
+        Queue<Integer> ready=new java.util.PriorityQueue<>();degree.forEach((id,n)->{if(n==0)ready.add(id);});
+        List<Integer> order=new ArrayList<>();
+        while(!ready.isEmpty()){int id=ready.remove();order.add(id);for(Integer child:dependents.getOrDefault(id,List.of())){int n=degree.merge(child,-1,Integer::sum);if(n==0)ready.add(child);}}
+        if(order.size()!=configs.size())throw new IllegalArgumentException("子任务存在循环或缺失依赖");return order;
     }
-    
+
     /**
      * 对单个子任务应用依赖关系
      */

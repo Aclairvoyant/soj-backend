@@ -2,8 +2,8 @@ package com.sjdddd.sojbackend.model.dto.message;
 
 import lombok.Data;
 
-import javax.validation.constraints.NotBlank;
-import javax.validation.constraints.NotNull;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import java.io.Serializable;
 import java.util.List;
 
@@ -36,10 +36,13 @@ public class AdminSendMessageRequest implements Serializable {
      */
     private List<Long> recipientIds;
 
+    private Long contestId;
+
     /**
      * 消息优先级 (high, medium, low)
      */
-    private String priority = "medium";
+    @jakarta.validation.constraints.Pattern(regexp = "(?i)[1-4]|low|medium|high|urgent", message = "优先级必须为 1 至 4")
+    private String priority;
 
     /**
      * 是否需要推送通知

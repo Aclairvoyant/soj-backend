@@ -2,8 +2,6 @@ package com.sjdddd.sojbackend.controller;
 
 import com.baomidou.mybatisplus.core.toolkit.StringUtils;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.google.gson.Gson;
-import com.sjdddd.sojbackend.annotation.AuthCheck;
 import com.sjdddd.sojbackend.annotation.PermissionCheck;
 import com.sjdddd.sojbackend.annotation.ResourcePermission;
 import com.sjdddd.sojbackend.common.BaseResponse;
@@ -26,21 +24,22 @@ import com.sjdddd.sojbackend.service.QuestionCommentService;
 import com.sjdddd.sojbackend.service.UserService;
 
 import java.util.List;
-import javax.annotation.Resource;
-import javax.servlet.http.HttpServletRequest;
+import jakarta.annotation.Resource;
+import jakarta.servlet.http.HttpServletRequest;
 
-import io.swagger.annotations.Api;
-import io.swagger.annotations.ApiOperation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import io.swagger.v3.oas.annotations.Operation;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.BeanUtils;
 import org.springframework.web.bind.annotation.*;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * 帖子接口
  */
 @RestController
 @RequestMapping("/post")
-@Api(tags = "帖子接口")
+@Tag(name = "帖子接口")
 @Slf4j
 @CrossOrigin
 public class PostController {
@@ -54,7 +53,8 @@ public class PostController {
     @Resource
     private PostCommentService postCommentService;
 
-    private final static Gson GSON = new Gson();
+    @Resource
+    private ObjectMapper objectMapper;
 
     // region 增删改查
 
@@ -66,7 +66,7 @@ public class PostController {
      * @return
      */
     @PostMapping("/add")
-    @ApiOperation("新增帖子")
+    @Operation(summary = "新增帖子")
     public BaseResponse<Long> addPost(@RequestBody PostAddRequest postAddRequest, HttpServletRequest request) {
         if (postAddRequest == null) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
@@ -75,7 +75,7 @@ public class PostController {
         BeanUtils.copyProperties(postAddRequest, post);
         List<String> tags = postAddRequest.getTags();
         if (tags != null) {
-            post.setTags(GSON.toJson(tags));
+            post.setTags(objectMapper.writeValueAsString(tags));
         }
         postService.validPost(post, true);
         User loginUser = userService.getLoginUser(request);
@@ -96,7 +96,7 @@ public class PostController {
      * @return
      */
     @PostMapping("/delete")
-    @ApiOperation("删除帖子")
+    @Operation(summary = "删除帖子")
     @ResourcePermission(resourceType = "post", resourceIdParam = "deleteRequest.id", action = "delete")
     public BaseResponse<Boolean> deletePost(@RequestBody DeleteRequest deleteRequest, HttpServletRequest request) {
         if (deleteRequest == null || deleteRequest.getId() <= 0) {
@@ -121,9 +121,8 @@ public class PostController {
      * @return
      */
     @PostMapping("/update")
-    @ApiOperation("更新帖子(仅管理员)")
-    @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
-    @PermissionCheck(permissions = "post_manage:edit")
+    @Operation(summary = "更新帖子(仅管理员)")
+    @PermissionCheck(permissions = "post_manage:edit", mustRole = UserConstant.ADMIN_ROLE)
     public BaseResponse<Boolean> updatePost(@RequestBody PostUpdateRequest postUpdateRequest) {
         if (postUpdateRequest == null || postUpdateRequest.getId() <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
@@ -132,7 +131,7 @@ public class PostController {
         BeanUtils.copyProperties(postUpdateRequest, post);
         List<String> tags = postUpdateRequest.getTags();
         if (tags != null) {
-            post.setTags(GSON.toJson(tags));
+            post.setTags(objectMapper.writeValueAsString(tags));
         }
         // 参数校验
         postService.validPost(post, false);
@@ -151,7 +150,7 @@ public class PostController {
      * @return
      */
     @GetMapping("/get/vo")
-    @ApiOperation("根据id获取帖子")
+    @Operation(summary = "根据id获取帖子")
     public BaseResponse<PostVO> getPostVOById(long id, HttpServletRequest request) {
         if (id <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
@@ -171,7 +170,7 @@ public class PostController {
      * @return
      */
     @PostMapping("/list/page/vo")
-    @ApiOperation("分页获取帖子列表")
+    @Operation(summary = "分页获取帖子列表")
     public BaseResponse<Page<PostVO>> listPostVOByPage(@RequestBody PostQueryRequest postQueryRequest,
                                                        HttpServletRequest request) {
         long current = postQueryRequest.getCurrent();
@@ -187,7 +186,7 @@ public class PostController {
      * 获取所有帖子
      */
     @GetMapping("/getAll")
-    @ApiOperation("获取所有帖子")
+    @Operation(summary = "获取所有帖子")
     public BaseResponse<List<Post>> getAll() {
         return ResultUtils.success(postService.list());
     }
@@ -196,7 +195,7 @@ public class PostController {
      * 根据标题或者帖子内容模糊查询
      */
     @GetMapping("/getByTitleOrContent")
-    @ApiOperation("根据标题或者帖子内容模糊查询")
+    @Operation(summary = "根据标题或者帖子内容模糊查询")
     public BaseResponse<List<Post>> getByTitleOrContent(String titleOrContent) {
         return ResultUtils.success(postService.getByTitleOrContent(titleOrContent));
     }
@@ -209,7 +208,7 @@ public class PostController {
      * @return
      */
     @PostMapping("/my/list/page/vo")
-    @ApiOperation("分页获取当前用户创建的帖子列表")
+    @Operation(summary = "分页获取当前用户创建的帖子列表")
     public BaseResponse<Page<PostVO>> listMyPostVOByPage(@RequestBody PostQueryRequest postQueryRequest,
                                                          HttpServletRequest request) {
         if (postQueryRequest == null) {
@@ -236,7 +235,7 @@ public class PostController {
      * @return
      */
 //    @PostMapping("/search/page/vo")
-//    @ApiOperation("分页搜索帖子(ES查询)")
+//    @Operation(summary = "分页搜索帖子(ES查询)")
 //    public BaseResponse<Page<PostVO>> searchPostVOByPage(@RequestBody PostQueryRequest postQueryRequest,
 //                                                         HttpServletRequest request) {
 //        long size = postQueryRequest.getPageSize();
@@ -254,7 +253,7 @@ public class PostController {
      * @return
      */
     @PostMapping("/edit")
-    @ApiOperation("编辑帖子")
+    @Operation(summary = "编辑帖子")
     public BaseResponse<Boolean> editPost(@RequestBody PostEditRequest postEditRequest, HttpServletRequest request) {
         if (postEditRequest == null || postEditRequest.getId() <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
@@ -263,7 +262,7 @@ public class PostController {
         BeanUtils.copyProperties(postEditRequest, post);
         List<String> tags = postEditRequest.getTags();
         if (tags != null) {
-            post.setTags(GSON.toJson(tags));
+            post.setTags(objectMapper.writeValueAsString(tags));
         }
         // 参数校验
         postService.validPost(post, false);
@@ -282,7 +281,7 @@ public class PostController {
 
 
     @PostMapping("/addComment")
-    @ApiOperation("新增帖子评论")
+    @Operation(summary = "新增帖子评论")
     public BaseResponse<Long> addComment(@RequestBody PostCommentAddRequest postCommentAddRequest, HttpServletRequest request) {
         if (postCommentAddRequest == null) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
@@ -290,15 +289,12 @@ public class PostController {
         PostComment postComment = new PostComment();
         BeanUtils.copyProperties(postCommentAddRequest, postComment);
 
-        // 验证评论
+        // 验证评论并归一化 parentId
         postCommentService.validComment(postComment, true);
 
         // 获取当前登录用户
         User loginUser = userService.getLoginUser(request);
         postComment.setUserId(loginUser.getId());
-
-        // 设置 parentId
-        postComment.setParentId(postCommentAddRequest.getParentId());
 
         boolean result = postCommentService.save(postComment);
         ThrowUtils.throwIf(!result, ErrorCode.OPERATION_ERROR);
@@ -309,18 +305,22 @@ public class PostController {
     }
 
     @PostMapping("/deleteComment")
-    @ApiOperation("删除帖子评论")
+    @Operation(summary = "删除帖子评论")
     public BaseResponse<Boolean> deleteComment(@RequestBody DeleteRequest deleteRequest, HttpServletRequest request) {
-        if (deleteRequest == null || deleteRequest.getId() <= 0) {
+        if (deleteRequest == null || deleteRequest.getId() == null || deleteRequest.getId() <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
         User user = userService.getLoginUser(request);
         long id = deleteRequest.getId();
         // 判断是否存在
         PostComment oldComment = postCommentService.getById(id);
-        ThrowUtils.throwIf(oldComment == null, ErrorCode.NOT_FOUND_ERROR);
-        // 仅本人或管理员可删除
-        if (!oldComment.getUserId().equals(user.getId()) && !userService.isAdmin(request)) {
+        ThrowUtils.throwIf(oldComment == null || Integer.valueOf(1).equals(oldComment.getIsDelete()),
+                ErrorCode.NOT_FOUND_ERROR);
+        // 评论本人、所属帖子作者或管理员可删除
+        Post parentPost = oldComment.getPostId() != null ? postService.getById(oldComment.getPostId()) : null;
+        boolean isCommentOwner = user.getId().equals(oldComment.getUserId());
+        boolean isPostAuthor = parentPost != null && user.getId().equals(parentPost.getUserId());
+        if (!isCommentOwner && !isPostAuthor && !userService.isAdmin(user)) {
             throw new BusinessException(ErrorCode.NO_AUTH_ERROR);
         }
         boolean b = postCommentService.deleteCommentById(id);
@@ -329,8 +329,9 @@ public class PostController {
     }
 
     @GetMapping("/getComment")
-    @ApiOperation("获取帖子评论")
+    @Operation(summary = "获取帖子评论")
     public BaseResponse<List<PostCommentVO>> getComment(long postId) {
+        ThrowUtils.throwIf(postId <= 0, ErrorCode.PARAMS_ERROR, "帖子ID不合法");
         return ResultUtils.success(postCommentService.getCommentById(postId));
     }
 

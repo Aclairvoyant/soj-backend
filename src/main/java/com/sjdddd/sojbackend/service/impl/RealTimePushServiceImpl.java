@@ -1,7 +1,7 @@
 package com.sjdddd.sojbackend.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.sjdddd.sojbackend.model.entity.Contest;
 import com.sjdddd.sojbackend.model.entity.ContestRegistration;
 import com.sjdddd.sojbackend.model.entity.UnifiedMessage;
@@ -17,7 +17,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
 
-import javax.annotation.Resource;
+import jakarta.annotation.Resource;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
@@ -417,7 +417,7 @@ public class RealTimePushServiceImpl implements RealTimePushService {
     private boolean validateAdminPermission(Long adminId) {
         try {
             User admin = userService.getById(adminId);
-            return admin != null && "admin".equals(admin.getUserRole());
+            return userService.isAdmin(admin);
         } catch (Exception e) {
             log.error("验证管理员权限失败: adminId={}", adminId, e);
             return false;

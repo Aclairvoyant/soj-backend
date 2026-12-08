@@ -12,13 +12,13 @@ import com.sjdddd.sojbackend.model.vo.contest.UserRatingVO;
 import com.sjdddd.sojbackend.service.UserRatingHistoryService;
 import com.sjdddd.sojbackend.service.UserRatingService;
 import com.sjdddd.sojbackend.service.UserService;
-import io.swagger.annotations.Api;
-import io.swagger.annotations.ApiOperation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import io.swagger.v3.oas.annotations.Operation;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.*;
 
-import javax.annotation.Resource;
-import javax.servlet.http.HttpServletRequest;
+import jakarta.annotation.Resource;
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import java.util.Map;
 
@@ -27,7 +27,7 @@ import java.util.Map;
  */
 @RestController
 @RequestMapping("/rating")
-@Api(tags = "积分系统接口")
+@Tag(name = "积分系统接口")
 @Slf4j
 @CrossOrigin
 public class RatingController {
@@ -45,7 +45,7 @@ public class RatingController {
      * 获取用户积分
      */
     @GetMapping("/user/{userId}")
-    @ApiOperation("获取用户积分")
+    @Operation(summary = "获取用户积分")
     public BaseResponse<UserRatingVO> getUserRating(@PathVariable Long userId) {
         if (userId <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
@@ -60,7 +60,7 @@ public class RatingController {
      */
     @GetMapping("/my")
     @LoginCheck
-    @ApiOperation("获取我的积分")
+    @Operation(summary = "获取我的积分")
     public BaseResponse<UserRatingVO> getMyRating(HttpServletRequest request) {
         User loginUser = userService.getLoginUser(request);
         UserRatingVO ratingVO = userRatingService.getUserRatingVO(loginUser.getId());
@@ -71,7 +71,7 @@ public class RatingController {
      * 获取积分排行榜
      */
     @GetMapping("/leaderboard")
-    @ApiOperation("获取积分排行榜")
+    @Operation(summary = "获取积分排行榜")
     public BaseResponse<List<UserRatingVO>> getRatingLeaderboard(@RequestParam(defaultValue = "1") int page,
                                                                  @RequestParam(defaultValue = "50") int size) {
         // 限制页面大小
@@ -87,7 +87,7 @@ public class RatingController {
      * 获取用户积分排名
      */
     @GetMapping("/rank/{userId}")
-    @ApiOperation("获取用户积分排名")
+    @Operation(summary = "获取用户积分排名")
     public BaseResponse<Integer> getUserRatingRank(@PathVariable Long userId) {
         if (userId <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
@@ -102,7 +102,7 @@ public class RatingController {
      */
     @GetMapping("/my-rank")
     @LoginCheck
-    @ApiOperation("获取我的积分排名")
+    @Operation(summary = "获取我的积分排名")
     public BaseResponse<Integer> getMyRatingRank(HttpServletRequest request) {
         User loginUser = userService.getLoginUser(request);
         Integer rank = userRatingService.getUserRatingRank(loginUser.getId());
@@ -113,7 +113,7 @@ public class RatingController {
      * 获取积分历史
      */
     @GetMapping("/history/{userId}")
-    @ApiOperation("获取用户积分历史")
+    @Operation(summary = "获取用户积分历史")
     public BaseResponse<List<UserRatingHistoryVO>> getRatingHistory(@PathVariable Long userId) {
         if (userId <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
@@ -128,7 +128,7 @@ public class RatingController {
      */
     @GetMapping("/my-history")
     @LoginCheck
-    @ApiOperation("获取我的积分历史")
+    @Operation(summary = "获取我的积分历史")
     public BaseResponse<List<UserRatingHistoryVO>> getMyRatingHistory(HttpServletRequest request) {
         User loginUser = userService.getLoginUser(request);
         List<UserRatingHistoryVO> history = userRatingHistoryService.getUserRatingHistory(loginUser.getId());
@@ -139,7 +139,7 @@ public class RatingController {
      * 获取比赛积分历史
      */
     @GetMapping("/contest-history/{contestId}")
-    @ApiOperation("获取比赛积分历史")
+    @Operation(summary = "获取比赛积分历史")
     public BaseResponse<List<UserRatingHistoryVO>> getContestRatingHistory(@PathVariable Long contestId) {
         if (contestId <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
@@ -153,7 +153,7 @@ public class RatingController {
      * 获取用户最近的积分变化
      */
     @GetMapping("/recent/{userId}")
-    @ApiOperation("获取用户最近的积分变化")
+    @Operation(summary = "获取用户最近的积分变化")
     public BaseResponse<List<UserRatingHistoryVO>> getRecentRatingChanges(@PathVariable Long userId,
                                                                           @RequestParam(defaultValue = "10") int limit) {
         if (userId <= 0) {
@@ -173,7 +173,7 @@ public class RatingController {
      */
     @GetMapping("/my-recent")
     @LoginCheck
-    @ApiOperation("获取我最近的积分变化")
+    @Operation(summary = "获取我最近的积分变化")
     public BaseResponse<List<UserRatingHistoryVO>> getMyRecentRatingChanges(@RequestParam(defaultValue = "10") int limit,
                                                                             HttpServletRequest request) {
         User loginUser = userService.getLoginUser(request);
@@ -190,7 +190,7 @@ public class RatingController {
      * 重新计算比赛积分
      */
     @PostMapping("/recalculate/{contestId}")
-    @ApiOperation("重新计算比赛积分")
+    @Operation(summary = "重新计算比赛积分")
     public BaseResponse<Boolean> recalculateRating(@PathVariable Long contestId,
                                                    HttpServletRequest request) {
         if (contestId <= 0) {
@@ -199,7 +199,7 @@ public class RatingController {
         
         // 检查权限：只有管理员可以重新计算积分
         User loginUser = userService.getLoginUser(request);
-        if (!UserConstant.ADMIN_ROLE.equals(loginUser.getUserRole())) {
+        if (!userService.isAdmin(loginUser)) {
             throw new BusinessException(ErrorCode.NO_AUTH_ERROR, "无权限重新计算积分");
         }
         
@@ -211,7 +211,7 @@ public class RatingController {
      * 获取积分统计信息
      */
     @GetMapping("/stats")
-    @ApiOperation("获取积分统计信息")
+    @Operation(summary = "获取积分统计信息")
     public BaseResponse<Map<String, Object>> getRatingStats() {
         Map<String, Object> stats = userRatingService.getRatingStats();
         return ResultUtils.success(stats);
@@ -221,7 +221,7 @@ public class RatingController {
      * 获取用户积分统计
      */
     @GetMapping("/user-stats/{userId}")
-    @ApiOperation("获取用户积分统计")
+    @Operation(summary = "获取用户积分统计")
     public BaseResponse<Map<String, Object>> getUserRatingStats(@PathVariable Long userId) {
         if (userId <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
@@ -236,7 +236,7 @@ public class RatingController {
      */
     @GetMapping("/my-stats")
     @LoginCheck
-    @ApiOperation("获取我的积分统计")
+    @Operation(summary = "获取我的积分统计")
     public BaseResponse<Map<String, Object>> getMyRatingStats(HttpServletRequest request) {
         User loginUser = userService.getLoginUser(request);
         Map<String, Object> stats = userRatingHistoryService.getUserRatingStats(loginUser.getId());
@@ -247,7 +247,7 @@ public class RatingController {
      * 删除比赛积分记录
      */
     @DeleteMapping("/contest/{contestId}")
-    @ApiOperation("删除比赛积分记录")
+    @Operation(summary = "删除比赛积分记录")
     public BaseResponse<Boolean> deleteContestRating(@PathVariable Long contestId,
                                                      HttpServletRequest request) {
         if (contestId <= 0) {
@@ -256,7 +256,7 @@ public class RatingController {
         
         // 检查权限：只有管理员可以删除积分记录
         User loginUser = userService.getLoginUser(request);
-        if (!UserConstant.ADMIN_ROLE.equals(loginUser.getUserRole())) {
+        if (!userService.isAdmin(loginUser)) {
             throw new BusinessException(ErrorCode.NO_AUTH_ERROR, "无权限删除积分记录");
         }
         

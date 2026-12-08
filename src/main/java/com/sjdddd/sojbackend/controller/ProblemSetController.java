@@ -18,16 +18,16 @@ import com.sjdddd.sojbackend.service.ProblemSetService;
 import com.sjdddd.sojbackend.service.ProblemSetStatService;
 import com.sjdddd.sojbackend.service.UserService;
 import com.sjdddd.sojbackend.model.entity.User;
-import io.swagger.annotations.Api;
-import io.swagger.annotations.ApiOperation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import io.swagger.v3.oas.annotations.Operation;
 import org.springframework.web.bind.annotation.*;
 
-import javax.annotation.Resource;
-import javax.servlet.http.HttpServletRequest;
+import jakarta.annotation.Resource;
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 
 @RestController
-@Api(tags = "题单管理")
+@Tag(name = "题单管理")
 @RequestMapping("/problemSet")
 public class ProblemSetController {
     @Resource
@@ -86,8 +86,8 @@ public class ProblemSetController {
 
     @PostMapping("/list/all/vo")
     @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
-    public BaseResponse<List<ProblemSetVO>> listAllQuestionSetVO(@RequestBody ProblemSetQueryRequest queryRequest) {
-        List<ProblemSetVO> voList = problemSetService.listAllProblemSetVO(queryRequest);
+    public BaseResponse<List<ProblemSetVO>> listAllQuestionSetVO(@RequestBody ProblemSetQueryRequest queryRequest, HttpServletRequest request) {
+        List<ProblemSetVO> voList = problemSetService.listAllProblemSetVO(queryRequest, request);
         return ResultUtils.success(voList);
     }
 
@@ -127,6 +127,7 @@ public class ProblemSetController {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
         User loginUser = userService.getLoginUser(request);
+        problemSetService.requireReadable(setId, loginUser);
         ProblemSetStatService.ProblemSetProgressStat stat = problemSetStatService.getUserProgressStat(loginUser.getId(), setId);
         return ResultUtils.success(stat);
     }

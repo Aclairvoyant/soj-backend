@@ -11,7 +11,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-import javax.annotation.Resource;
+import jakarta.annotation.Resource;
 import java.time.LocalDateTime;
 import java.util.Date;
 import java.util.HashMap;
@@ -34,6 +34,23 @@ public class ContestStatusScheduler {
     @Resource
     private WebSocketService webSocketService;
 
+    @Resource private com.sjdddd.sojbackend.service.ContestRankingService rankingService;
+    @Resource private com.sjdddd.sojbackend.service.ContestRatingService ratingService;
+    @Resource private com.sjdddd.sojbackend.service.ContestSubmissionService submissionService;
+
+    @Scheduled(cron = "15,45 * * * * *")
+    public void settleEndedContests() {
+        for (Contest c : contestService.list(new QueryWrapper<Contest>().eq("status",2).eq("ratingSettled",0).orderByAsc("endTime", "id"))) {
+            try {
+                if (Integer.valueOf(1).equals(c.getType()) && (Integer.valueOf(1).equals(c.getRevealStatus()) || Integer.valueOf(2).equals(c.getRevealStatus()))) return;
+                if (submissionService.count(new QueryWrapper<com.sjdddd.sojbackend.model.entity.ContestSubmission>()
+                    .eq("contestId",c.getId()).eq("isVirtual",0).in("status",0,1))>0) break;
+                ratingService.recalculateRating(c.getId());
+            } catch(Exception e) {log.error("比赛结算失败 contestId={}",c.getId(),e);}
+            return; // The shared settlement service replays the complete affected timeline.
+        }
+    }
+
     /**
      * 每分钟检查比赛状态并更新
      */
@@ -50,9 +67,14 @@ public class ContestStatusScheduler {
             List<Contest> contests = contestService.list(queryWrapper);
 
             for (Contest contest : contests) {
+                if(Integer.valueOf(1).equals(contest.getType()) && (contest.getRevealStatus()==null || contest.getRevealStatus()==0)
+                    && !now.before(com.sjdddd.sojbackend.contest.ContestStandings.freezeTime(contest))) {
+                    contest.setRevealStatus(1);contestService.updateById(contest);
+                }
                 // 检查比赛是否应该结束
                 if (now.after(contest.getEndTime())) {
                     contest.setStatus(ContestConstant.STATUS_ENDED);
+                    if(Integer.valueOf(1).equals(contest.getType()) && (contest.getRevealStatus()==null || contest.getRevealStatus()==0))contest.setRevealStatus(1);
                     contest.setUpdateTime(now);
 
                     boolean updated = contestService.updateById(contest);
@@ -137,9 +159,10 @@ public class ContestStatusScheduler {
                 
                 // 根据startTime + 比赛duration计算结束时间
                 Date endTime = new Date(participation.getStartTime().getTime() + 
-                        contest.getDuration() * 60 * 1000L);
+                        participation.getDuration() * 60000L);
 
                 if (now.after(endTime)) {
+                    contestVirtualParticipationService.endVirtualParticipation(participation.getContestId(),participation.getUserId());
                     participation.setStatus(ContestConstant.VIRTUAL_STATUS_ENDED);
                     participation.setUpdateTime(now);
 
@@ -154,7 +177,7 @@ public class ContestStatusScheduler {
                         statusData.put("status", ContestConstant.VIRTUAL_STATUS_ENDED);
                         statusData.put("message", "虚拟参赛时间已到");
                         webSocketService.sendToUser(participation.getContestId(),
-                                participation.getUserId(), statusData.toString());
+                                participation.getUserId(), cn.hutool.json.JSONUtil.toJsonStr(statusData));
                     }
                 }
             }

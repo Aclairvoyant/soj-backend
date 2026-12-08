@@ -1,17 +1,18 @@
 package com.sjdddd.sojbackend.manager;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sjdddd.sojbackend.mapper.*;
 import com.sjdddd.sojbackend.model.dto.permission.UserPermissionDTO;
 import com.sjdddd.sojbackend.model.entity.*;
+import com.sjdddd.sojbackend.utils.RedisKeyScanner;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 
-import javax.annotation.Resource;
+import jakarta.annotation.Resource;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
@@ -27,6 +28,9 @@ public class PermissionCacheManager {
 
     @Resource
     private RedisTemplate<String, Object> redisTemplate;
+
+    @Resource
+    private RedisKeyScanner redisKeyScanner;
 
     @Resource
     private UserMapper userMapper;
@@ -215,11 +219,32 @@ public class PermissionCacheManager {
                 return new HashSet<>();
             }
 
-            // 获取权限操作详情
+            // 获取权限操作详情并组装完整 "moduleCode:actionCode" 权限码
             List<PermissionAction> actions = permissionActionMapper.selectBatchIds(actionIds);
+            Set<Long> moduleIds = actions.stream()
+                .filter(action -> action.getIsDelete() == 0 && action.getModuleId() != null)
+                .map(PermissionAction::getModuleId)
+                .collect(Collectors.toSet());
+            Map<Long, String> moduleCodeMap = moduleIds.isEmpty()
+                ? Collections.emptyMap()
+                : permissionModuleMapper.selectBatchIds(moduleIds).stream()
+                    .filter(module -> module.getIsDelete() == 0)
+                    .collect(Collectors.toMap(PermissionModule::getId, PermissionModule::getModuleCode, (a, b) -> a));
+
             Set<String> permissions = actions.stream()
                 .filter(action -> action.getIsDelete() == 0)
-                .map(PermissionAction::getActionCode)
+                .map(action -> {
+                    String actionCode = action.getActionCode();
+                    if (StringUtils.isBlank(actionCode)) {
+                        return null;
+                    }
+                    if (actionCode.contains(":")) {
+                        return actionCode;
+                    }
+                    String moduleCode = moduleCodeMap.get(action.getModuleId());
+                    return StringUtils.isNotBlank(moduleCode) ? moduleCode + ":" + actionCode : actionCode;
+                })
+                .filter(StringUtils::isNotBlank)
                 .collect(Collectors.toSet());
 
             log.debug("从数据库加载角色权限, roleCode: {}, permissions count: {}", roleCode, permissions.size());
@@ -253,9 +278,10 @@ public class PermissionCacheManager {
             // 获取用户角色信息
             if (StringUtils.isNotBlank(user.getUserRole())) {
                 PermissionRole role = permissionRoleMapper.selectByRoleCode(user.getUserRole());
-                if (role != null && role.getIsDelete() == 0) {
+                if (role != null && Integer.valueOf(1).equals(role.getStatus()) && Integer.valueOf(0).equals(role.getIsDelete())) {
                     dto.setRoleId(role.getId());
                     dto.setRoleCode(role.getRoleCode());
+                    dto.setRoleLevel(role.getRoleLevel());
                     dto.setRoleName(role.getRoleName());
                     
                     // 加载角色权限
@@ -318,9 +344,23 @@ public class PermissionCacheManager {
             actionWrapper.eq("isDelete", 0);
             List<PermissionAction> actions = permissionActionMapper.selectList(actionWrapper);
 
-            // 按模块分组权限
+            Map<Long, String> moduleCodeMap = modules.stream()
+                .collect(Collectors.toMap(PermissionModule::getId, PermissionModule::getModuleCode, (a, b) -> a));
+
+            // 按模块分组权限（兼容 "module:action" 完整权限码与通配符）
             Map<Long, List<PermissionAction>> moduleActionMap = actions.stream()
-                .filter(action -> permissions.contains(action.getActionCode()))
+                .filter(action -> {
+                    String actionCode = action.getActionCode();
+                    if (StringUtils.isBlank(actionCode)) {
+                        return false;
+                    }
+                    if (permissions.contains("*:*") || permissions.contains(actionCode)) {
+                        return true;
+                    }
+                    String moduleCode = moduleCodeMap.get(action.getModuleId());
+                    return StringUtils.isNotBlank(moduleCode)
+                        && (permissions.contains(moduleCode + ":" + actionCode) || permissions.contains(moduleCode + ":*"));
+                })
                 .collect(Collectors.groupingBy(PermissionAction::getModuleId));
 
             // 构建模块权限DTO列表
@@ -395,7 +435,7 @@ public class PermissionCacheManager {
 
         try {
             String pattern = RESOURCE_PERMISSION_CACHE_KEY + resourceType + ":" + resourceId + ":*";
-            Set<String> keys = redisTemplate.keys(pattern);
+            Set<String> keys = redisKeyScanner.scanKeys(pattern);
             if (keys != null && !keys.isEmpty()) {
                 redisTemplate.delete(keys);
                 log.debug("清除资源权限缓存, resourceType: {}, resourceId: {}, keys count: {}", 
@@ -420,7 +460,7 @@ public class PermissionCacheManager {
             
             // 清除用户相关的资源权限缓存
             String pattern = RESOURCE_PERMISSION_CACHE_KEY + "*:" + userId + ":*";
-            Set<String> keys = redisTemplate.keys(pattern);
+            Set<String> keys = redisKeyScanner.scanKeys(pattern);
             if (keys != null && !keys.isEmpty()) {
                 redisTemplate.delete(keys);
                 log.debug("清除用户相关资源权限缓存, userId: {}, keys count: {}", userId, keys.size());
@@ -525,7 +565,7 @@ public class PermissionCacheManager {
      */
     private long getCacheSize(String pattern) {
         try {
-            Set<String> keys = redisTemplate.keys(pattern);
+            Set<String> keys = redisKeyScanner.scanKeys(pattern);
             return keys != null ? keys.size() : 0;
         } catch (Exception e) {
             log.debug("获取缓存大小失败, pattern: {}", pattern, e);
@@ -721,7 +761,7 @@ public class PermissionCacheManager {
             
             // 清除用户相关的资源权限缓存
             String pattern = RESOURCE_PERMISSION_CACHE_KEY + "*:" + userId;
-            Set<String> keys = redisTemplate.keys(pattern);
+            Set<String> keys = redisKeyScanner.scanKeys(pattern);
             if (keys != null && !keys.isEmpty()) {
                 redisTemplate.delete(keys);
                 log.debug("清除用户相关资源权限缓存, userId: {}, keys count: {}", userId, keys.size());
@@ -763,7 +803,7 @@ public class PermissionCacheManager {
 
         try {
             String pattern = RESOURCE_PERMISSION_CACHE_KEY + resourceType + ":" + resourceId + ":*";
-            Set<String> keys = redisTemplate.keys(pattern);
+            Set<String> keys = redisKeyScanner.scanKeys(pattern);
             if (keys != null && !keys.isEmpty()) {
                 redisTemplate.delete(keys);
                 log.debug("清除资源相关权限缓存, resourceType: {}, resourceId: {}, keys count: {}", 

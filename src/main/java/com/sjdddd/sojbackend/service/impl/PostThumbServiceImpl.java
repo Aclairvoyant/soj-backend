@@ -1,7 +1,7 @@
 package com.sjdddd.sojbackend.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
-import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
 import com.sjdddd.sojbackend.common.ErrorCode;
 import com.sjdddd.sojbackend.constant.MsgConstant;
 import com.sjdddd.sojbackend.exception.BusinessException;
@@ -12,7 +12,7 @@ import com.sjdddd.sojbackend.model.entity.User;
 import com.sjdddd.sojbackend.service.PostService;
 import com.sjdddd.sojbackend.service.PostThumbService;
 import com.sjdddd.sojbackend.service.MessageEventPublisher;
-import javax.annotation.Resource;
+import jakarta.annotation.Resource;
 import org.springframework.aop.framework.AopContext;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;

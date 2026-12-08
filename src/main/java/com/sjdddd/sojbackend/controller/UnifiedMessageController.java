@@ -6,10 +6,14 @@ import com.sjdddd.sojbackend.common.BaseResponse;
 import com.sjdddd.sojbackend.common.ErrorCode;
 import com.sjdddd.sojbackend.common.ResultUtils;
 import com.sjdddd.sojbackend.constant.UserConstant;
+import com.sjdddd.sojbackend.constant.ContestConstant;
 import com.sjdddd.sojbackend.exception.BusinessException;
 import com.sjdddd.sojbackend.exception.ThrowUtils;
 import com.sjdddd.sojbackend.model.dto.message.AdminSendMessageRequest;
 import com.sjdddd.sojbackend.model.entity.User;
+import com.sjdddd.sojbackend.model.entity.ContestRegistration;
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.sjdddd.sojbackend.service.ContestRegistrationService;
 import com.sjdddd.sojbackend.model.enums.MessageCategory;
 import com.sjdddd.sojbackend.model.enums.MessageType;
 import com.sjdddd.sojbackend.model.event.AdminMessageEvent;
@@ -21,9 +25,10 @@ import com.sjdddd.sojbackend.service.UserService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
+import tools.jackson.databind.ObjectMapper;
 
-import javax.annotation.Resource;
-import javax.servlet.http.HttpServletRequest;
+import jakarta.annotation.Resource;
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import java.util.Map;
 
@@ -39,10 +44,16 @@ public class UnifiedMessageController {
     private UnifiedMessageService unifiedMessageService;
 
     @Resource
+    private ContestRegistrationService contestRegistrationService;
+
+    @Resource
     private RealTimePushService realTimePushService;
 
     @Resource
     private UserService userService;
+
+    @Resource
+    private ObjectMapper objectMapper;
 
     /**
      * 分页查询用户消息
@@ -137,6 +148,12 @@ public class UnifiedMessageController {
     /**
      * 批量标记消息为已读
      */
+    @PostMapping("/unread/{messageId}")
+    public BaseResponse<Boolean> markAsUnread(@PathVariable Long messageId, HttpServletRequest request) {
+        User user = userService.getLoginUser(request);
+        return ResultUtils.success(unifiedMessageService.markAsUnread(messageId, user.getId()));
+    }
+
     @PostMapping("/read/batch")
     public BaseResponse<Boolean> markBatchAsRead(@RequestBody List<Long> messageIds, HttpServletRequest request) {
         User loginUser = userService.getLoginUser(request);
@@ -301,6 +318,11 @@ public class UnifiedMessageController {
     @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
     public BaseResponse<Boolean> sendBroadcastMessage(@RequestBody @Validated AdminSendMessageRequest request,
                                                      HttpServletRequest httpRequest) {
+        String mode = request.getSendMode();
+        ThrowUtils.throwIf(!(mode == null || "immediate".equals(mode) || "broadcast".equals(mode))
+                        || request.getContestId() != null
+                        || (request.getRecipientIds() != null && !request.getRecipientIds().isEmpty()),
+                ErrorCode.PARAMS_ERROR, "定向消息不能使用广播接口");
         User loginUser = userService.getLoginUser(httpRequest);
         
         // 参数验证
@@ -344,6 +366,13 @@ public class UnifiedMessageController {
     @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
     public BaseResponse<Boolean> sendPrivateMessage(@RequestBody @Validated AdminSendMessageRequest request,
                                                    HttpServletRequest httpRequest) {
+        ThrowUtils.throwIf("contest".equals(request.getSendMode()) || request.getContestId() != null,
+                ErrorCode.PARAMS_ERROR, "比赛消息必须按比赛报名名单发送");
+        return deliverToRecipients(request, httpRequest);
+    }
+
+    private BaseResponse<Boolean> deliverToRecipients(AdminSendMessageRequest request,
+                                                       HttpServletRequest httpRequest) {
         User loginUser = userService.getLoginUser(httpRequest);
         
         // 参数验证
@@ -366,6 +395,8 @@ public class UnifiedMessageController {
                 );
                 messageEvent.setPriority(request.getPriority());
                 messageEvent.setExtraData(request.getExtraData());
+                messageEvent.setSourceType("contest".equals(request.getSendMode()) ? "ADMIN_CONTEST" : "ADMIN_PRIVATE");
+                messageEvent.setSourceId("contest".equals(request.getSendMode()) ? request.getContestId() : loginUser.getId());
                 
                 messageEvents.add(messageEvent);
             }
@@ -385,31 +416,35 @@ public class UnifiedMessageController {
         }
     }
 
-    /**
-     * 批量发送消息（支持指定用户列表）
-     */
+    @PostMapping("/admin/contest")
+    @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
+    public BaseResponse<Boolean> sendContestMessage(@RequestBody @Validated AdminSendMessageRequest request,
+                                                    HttpServletRequest httpRequest) {
+        ThrowUtils.throwIf(request.getContestId() == null || request.getContestId() <= 0,
+                ErrorCode.PARAMS_ERROR, "请选择比赛");
+        var participants = contestRegistrationService.list(Wrappers.<ContestRegistration>lambdaQuery()
+                .select(ContestRegistration::getUserId)
+                .eq(ContestRegistration::getContestId, request.getContestId())
+                .eq(ContestRegistration::getStatus, ContestConstant.REGISTRATION_STATUS_APPROVED))
+                .stream().map(ContestRegistration::getUserId).distinct().toList();
+        ThrowUtils.throwIf(participants.isEmpty(), ErrorCode.PARAMS_ERROR, "比赛没有已通过报名的参与者");
+        request.setSendMode("contest");
+        request.setRecipientIds(participants);
+        return deliverToRecipients(request, httpRequest);
+    }
+
     @PostMapping("/admin/batch")
     @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
     public BaseResponse<Boolean> sendBatchMessage(@RequestBody @Validated AdminSendMessageRequest request,
                                                  HttpServletRequest httpRequest) {
-        User loginUser = userService.getLoginUser(httpRequest);
-        
-        // 参数验证
-        ThrowUtils.throwIf(request.getTitle().length() > 100, ErrorCode.PARAMS_ERROR, "消息标题不能超过100字符");
-        ThrowUtils.throwIf(request.getContent().length() > 2000, ErrorCode.PARAMS_ERROR, "消息内容不能超过2000字符");
-        
-        try {
-            if (request.getRecipientIds() == null || request.getRecipientIds().isEmpty()) {
-                // 发送全站消息
-                return sendBroadcastMessage(request, httpRequest);
-            } else {
-                // 发送给指定用户
-                return sendPrivateMessage(request, httpRequest);
-            }
-        } catch (Exception e) {
-            log.error("批量发送消息失败: adminId={}, title={}", loginUser.getId(), request.getTitle(), e);
-            throw new BusinessException(ErrorCode.SYSTEM_ERROR, "发送消息失败");
-        }
+        String mode = request.getSendMode();
+        if ("contest".equals(mode)) return sendContestMessage(request, httpRequest);
+        if ("specific".equals(mode)) return sendPrivateMessage(request, httpRequest);
+        if ("broadcast".equals(mode)) return sendBroadcastMessage(request, httpRequest);
+        ThrowUtils.throwIf((mode != null && !"immediate".equals(mode)) || request.getContestId() != null,
+                ErrorCode.PARAMS_ERROR, "发送目标不明确");
+        return request.getRecipientIds() == null || request.getRecipientIds().isEmpty()
+                ? sendBroadcastMessage(request, httpRequest) : sendPrivateMessage(request, httpRequest);
     }
 
     /**
@@ -435,8 +470,7 @@ public class UnifiedMessageController {
                 title,
                 content
             );
-            messageEvent.setPriority("high");
-            messageEvent.setExtraData(com.alibaba.fastjson.JSON.toJSONString(params));
+            messageEvent.setExtraData(objectMapper.writeValueAsString(params));
             
             boolean result = unifiedMessageService.sendMessage(messageEvent);
             

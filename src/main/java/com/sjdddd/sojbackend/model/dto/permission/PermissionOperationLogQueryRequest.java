@@ -31,6 +31,7 @@ public class PermissionOperationLogQueryRequest extends PageRequest implements S
      * 目标类型
      */
     private String targetType;
+    private String targetName;
 
     /**
      * 操作结果
@@ -40,11 +41,13 @@ public class PermissionOperationLogQueryRequest extends PageRequest implements S
     /**
      * 开始时间
      */
+    @org.springframework.format.annotation.DateTimeFormat(pattern = "yyyy-MM-dd HH:mm:ss")
     private Date startTime;
 
     /**
      * 结束时间
      */
+    @org.springframework.format.annotation.DateTimeFormat(pattern = "yyyy-MM-dd HH:mm:ss")
     private Date endTime;
 
     private static final long serialVersionUID = 1L;

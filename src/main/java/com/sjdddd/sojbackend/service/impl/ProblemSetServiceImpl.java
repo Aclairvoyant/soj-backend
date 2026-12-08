@@ -2,7 +2,7 @@ package com.sjdddd.sojbackend.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
 import com.sjdddd.sojbackend.common.ErrorCode;
 import com.sjdddd.sojbackend.exception.BusinessException;
 import com.sjdddd.sojbackend.mapper.*;
@@ -21,8 +21,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import javax.annotation.Resource;
-import javax.servlet.http.HttpServletRequest;
+import jakarta.annotation.Resource;
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -30,8 +30,6 @@ import java.util.stream.Collectors;
 public class ProblemSetServiceImpl extends ServiceImpl<ProblemSetMapper, ProblemSet> implements ProblemSetService {
     @Resource
     private ProblemSetQuestionMapper problemSetQuestionMapper;
-    @Resource
-    private QuestionMapper questionMapper;
     @Resource
     private QuestionService questionService;
     @Resource
@@ -59,10 +57,10 @@ public class ProblemSetServiceImpl extends ServiceImpl<ProblemSetMapper, Problem
         BeanUtils.copyProperties(addRequest, problemSet);
         problemSet.setUserId(loginUser.getId());
         problemSet.setIsDelete(0);
-        String userRole = loginUser.getUserRole();
+        boolean admin = userService.isAdmin(loginUser);
 
         // 普通用户最多创建3个题单
-        if (!"admin".equals(userRole)) {
+        if (!admin) {
             QueryWrapper<ProblemSet> qw = new QueryWrapper<>();
             qw.eq("userId", loginUser.getId()).eq("isDelete", 0);
             int count = Math.toIntExact(this.count(qw));
@@ -71,14 +69,8 @@ public class ProblemSetServiceImpl extends ServiceImpl<ProblemSetMapper, Problem
             }
         }
 
-        // 判断是否为管理员创建 1-管理员创建 0-用户创建
-        if (userRole.equals("admin")) {
-            problemSet.setIsOfficial(1);
-        } else {
-            problemSet.setIsOfficial(0);
-        }
-        // 是否为公开题单 0-私有 1-公开 默认私有
-        problemSet.setIsPublic(request.getParameter("isPublic") == null ? 0 : 1);
+        problemSet.setIsOfficial(admin ? 1 : 0);
+        problemSet.setIsPublic(visibility(addRequest.getIsPublic(), 0));
         this.save(problemSet);
 
         // 题目关联
@@ -120,14 +112,24 @@ public class ProblemSetServiceImpl extends ServiceImpl<ProblemSetMapper, Problem
     @Override
     @Transactional
     public Boolean updateProblemSet(ProblemSetUpdateRequest updateRequest, HttpServletRequest request) {
+        boolean delta = updateRequest.getAddQuestionIds() != null || updateRequest.getRemoveQuestionIds() != null;
+        if (delta && updateRequest.getQuestionIdList() != null) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "不能同时替换题单与增删题目");
+        }
         ProblemSet problemSet = this.getById(updateRequest.getId());
         if (problemSet == null || problemSet.getIsDelete() == 1) {
             throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "题单不存在");
         }
         User loginUser = userService.getLoginUser(request);
         checkPermission(problemSet, loginUser);
-        BeanUtils.copyProperties(updateRequest, problemSet, "id", "userId", "createTime", "updateTime", "isDelete");
+        if (updateRequest.getIsOfficial() != null && !Objects.equals(updateRequest.getIsOfficial(), problemSet.getIsOfficial())) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "不能通过编辑题单修改官方标识");
+        }
+        problemSet.setIsPublic(visibility(updateRequest.getIsPublic(), problemSet.getIsPublic()));
+        if (updateRequest.getName() != null) problemSet.setName(updateRequest.getName());
+        if (updateRequest.getDescription() != null) problemSet.setDescription(updateRequest.getDescription());
         this.updateById(problemSet);
+        if (delta) applyMemberDelta(problemSet.getId(), updateRequest);
         // 题目关联更新（全量覆盖）
         if (updateRequest.getQuestionIdList() != null) {
             QueryWrapper<ProblemSetQuestion> qw = new QueryWrapper<>();
@@ -146,38 +148,63 @@ public class ProblemSetServiceImpl extends ServiceImpl<ProblemSetMapper, Problem
         return true;
     }
 
+    private void applyMemberDelta(Long setId, ProblemSetUpdateRequest request) {
+        Set<Long> added = new LinkedHashSet<>(Objects.requireNonNullElse(request.getAddQuestionIds(), List.of()));
+        Set<Long> removed = new HashSet<>(Objects.requireNonNullElse(request.getRemoveQuestionIds(), List.of()));
+        if (added.contains(null) || removed.contains(null) || !Collections.disjoint(added, removed)) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "无效的题目变更");
+        }
+        if (!removed.isEmpty()) {
+            problemSetQuestionMapper.delete(new QueryWrapper<ProblemSetQuestion>().eq("problemSetId", setId).in("questionId", removed));
+        }
+        if (added.isEmpty()) return;
+        // The parent update serializes edit transactions. Use a current read for
+        // duplicate detection and append order, including hidden members.
+        var members = problemSetQuestionMapper.selectList(new QueryWrapper<ProblemSetQuestion>()
+                .eq("problemSetId", setId).last("FOR UPDATE"));
+        int order = members.stream().map(ProblemSetQuestion::getSortOrder).filter(Objects::nonNull).max(Integer::compareTo).orElse(-1);
+        members.forEach(member -> added.remove(member.getQuestionId()));
+        for (Long id : added) {
+            ProblemSetQuestion member = new ProblemSetQuestion();
+            member.setProblemSetId(setId);
+            member.setQuestionId(id);
+            member.setSortOrder(++order);
+            member.setIsDelete(0);
+            problemSetQuestionMapper.insert(member);
+        }
+    }
+
     @Override
     public ProblemSetVO getProblemSetVO(Long id, HttpServletRequest request) {
-        ProblemSet problemSet = this.getById(id);
-        if (problemSet == null || problemSet.getIsDelete() == 1) {
+        return toVO(requireReadable(id, userService.getLoginUserPermitNull(request)), request);
+    }
+
+    private static int visibility(Integer requested, int fallback) {
+        if (requested == null) return fallback;
+        if (requested != 0 && requested != 1) throw new BusinessException(ErrorCode.PARAMS_ERROR, "公开状态必须为 0 或 1");
+        return requested;
+    }
+
+    @Override
+    public ProblemSet requireReadable(Long id, User viewer) {
+        ProblemSet set = getById(id);
+        if (set == null || !Integer.valueOf(0).equals(set.getIsDelete()))
             throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "题单不存在");
-        }
-        // 权限：私有题单仅创建者或管理员可见
-        User loginUser = userService.getLoginUserPermitNull(request);
-        if (problemSet.getIsPublic() == 0
-                && (loginUser == null || (!Objects.equals(problemSet.getUserId(), loginUser.getId())
-                && !userService.isAdmin(loginUser)))) {
+        if (!Integer.valueOf(1).equals(set.getIsPublic()) && (viewer == null ||
+                (!Objects.equals(viewer.getId(), set.getUserId()) && !userService.isAdmin(viewer))))
             throw new BusinessException(ErrorCode.NO_AUTH_ERROR, "无权限查看该题单");
-        }
+        return set;
+    }
+
+    private List<QuestionVO> practiceQuestions(Long id, HttpServletRequest request) {
+        return problemSetQuestionMapper.practiceQuestions(id).stream()
+                .map(q -> questionService.getQuestionVO(q, request)).toList();
+    }
+
+    private ProblemSetVO toVO(ProblemSet problemSet, HttpServletRequest request) {
         ProblemSetVO vo = new ProblemSetVO();
         BeanUtils.copyProperties(problemSet, vo);
-        // 题目列表
-        QueryWrapper<ProblemSetQuestion> qw = new QueryWrapper<>();
-        qw.eq("problemSetId", id).eq("isDelete", 0).orderByAsc("sortOrder");
-        List<ProblemSetQuestion> rels = problemSetQuestionMapper.selectList(qw);
-        List<Long> qids = rels.stream().map(ProblemSetQuestion::getQuestionId).collect(Collectors.toList());
-        List<QuestionVO> questionVOList = new ArrayList<>();
-        if (!qids.isEmpty()) {
-            List<Question> questions = questionMapper.selectBatchIds(qids);
-            Map<Long, Question> qmap = questions.stream().collect(Collectors.toMap(Question::getId, q -> q));
-            for (Long qid : qids) {
-                Question q = qmap.get(qid);
-                if (q != null && q.getIsDelete() == 0) {
-                    questionVOList.add(questionService.getQuestionVO(q, request));
-                }
-            }
-        }
-        vo.setQuestionVOList(questionVOList);
+        vo.setQuestionVOList(practiceQuestions(problemSet.getId(), request));
         // 创建者信息
         User user = userService.getById(problemSet.getUserId());
         vo.setUserVO(userService.getUserVO(user));
@@ -192,27 +219,26 @@ public class ProblemSetServiceImpl extends ServiceImpl<ProblemSetMapper, Problem
         }
         QueryWrapper<ProblemSet> qw = new QueryWrapper<>();
 
-        // 管理员可以查看所有题单，普通用户只能查看自己的题单
-        if (!"admin".equals(loginUser.getUserRole())) {
-            qw.eq("userId", loginUser.getId());
+        if (!userService.isAdmin(loginUser)) {
+            qw.and(w -> w.eq("isPublic", 1).or().eq("userId", loginUser.getId()));
         }
+        if (queryRequest.getUserId() != null) qw.eq("userId", queryRequest.getUserId());
 
         // 查询条件
         if (queryRequest.getId() != null) qw.eq("id", queryRequest.getId());
         if (queryRequest.getName() != null) qw.like("name", queryRequest.getName());
         if (queryRequest.getIsPublic() != null) qw.eq("isPublic", queryRequest.getIsPublic());
         if (queryRequest.getIsOfficial() != null) qw.eq("isOfficial", queryRequest.getIsOfficial());
-        // 不允许前端传 userId 条件，防止越权
-        qw.eq("isDelete", false);
+        qw.eq("isDelete", false).orderByDesc("id");
         Page<ProblemSet> page = this.page(new Page<>(queryRequest.getCurrent(), queryRequest.getPageSize()), qw);
         Page<ProblemSetVO> voPage = new Page<>(page.getCurrent(), page.getSize(), page.getTotal());
-        List<ProblemSetVO> voList = page.getRecords().stream().map(qs -> getProblemSetVO(qs.getId(), request)).collect(Collectors.toList());
+        List<ProblemSetVO> voList = page.getRecords().stream().map(qs -> toVO(qs, request)).collect(Collectors.toList());
         voPage.setRecords(voList);
         return voPage;
     }
 
     @Override
-    public List<ProblemSetVO> listAllProblemSetVO(ProblemSetQueryRequest queryRequest) {
+    public List<ProblemSetVO> listAllProblemSetVO(ProblemSetQueryRequest queryRequest, HttpServletRequest request) {
         QueryWrapper<ProblemSet> qw = new QueryWrapper<>();
         if (queryRequest.getId() != null) qw.eq("id", queryRequest.getId());
         if (queryRequest.getName() != null) qw.like("name", queryRequest.getName());
@@ -221,7 +247,7 @@ public class ProblemSetServiceImpl extends ServiceImpl<ProblemSetMapper, Problem
         if (queryRequest.getUserId() != null) qw.eq("userId", queryRequest.getUserId());
         qw.eq("isDelete", 0);
         List<ProblemSet> list = this.list(qw);
-        return list.stream().map(qs -> getProblemSetVO(qs.getId(), null)).collect(Collectors.toList());
+        return list.stream().map(qs -> toVO(qs, request)).collect(Collectors.toList());
     }
 
     // 题单题目管理接口（增删题目、调整顺序）
@@ -292,30 +318,7 @@ public class ProblemSetServiceImpl extends ServiceImpl<ProblemSetMapper, Problem
     // 题单做题入口：返回题单题目VO列表（已排序）
     @Override
     public List<QuestionVO> getQuestionListForPractice(Long setId, HttpServletRequest request) {
-        ProblemSet problemSet = this.getById(setId);
-        if (problemSet == null || problemSet.getIsDelete() == 1) {
-            throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "题单不存在");
-        }
-        // 权限：私有题单仅创建者或管理员可见
-        User loginUser = userService.getLoginUserPermitNull(request);
-        if (problemSet.getIsPublic() == 0 && (loginUser == null || (!Objects.equals(problemSet.getUserId(), loginUser.getId()) && !userService.isAdmin(loginUser)))) {
-            throw new BusinessException(ErrorCode.NO_AUTH_ERROR, "无权限查看该题单");
-        }
-        QueryWrapper<ProblemSetQuestion> qw = new QueryWrapper<>();
-        qw.eq("problemSetId", setId).eq("isDelete", 0).orderByAsc("sortOrder");
-        List<ProblemSetQuestion> rels = problemSetQuestionMapper.selectList(qw);
-        List<Long> qids = rels.stream().map(ProblemSetQuestion::getQuestionId).collect(Collectors.toList());
-        List<QuestionVO> questionVOList = new ArrayList<>();
-        if (!qids.isEmpty()) {
-            List<Question> questions = questionMapper.selectBatchIds(qids);
-            Map<Long, Question> qmap = questions.stream().collect(Collectors.toMap(Question::getId, q -> q));
-            for (Long qid : qids) {
-                Question q = qmap.get(qid);
-                if (q != null && q.getIsDelete() == 0) {
-                    questionVOList.add(questionService.getQuestionVO(q, request));
-                }
-            }
-        }
-        return questionVOList;
+        requireReadable(setId, userService.getLoginUserPermitNull(request));
+        return practiceQuestions(setId, request);
     }
 }

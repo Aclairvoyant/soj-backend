@@ -2,13 +2,13 @@ package com.sjdddd.sojbackend.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.baomidou.mybatisplus.extension.service.IService;
+import com.baomidou.mybatisplus.spring.service.IService;
 import com.sjdddd.sojbackend.model.dto.announcement.AnnouncementQueryRequest;
 import com.sjdddd.sojbackend.model.entity.Announcement;
 import com.sjdddd.sojbackend.model.entity.Announcement;
 import com.sjdddd.sojbackend.model.vo.AnnouncementVO;
 
-import javax.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 
 
@@ -33,6 +33,8 @@ public interface AnnouncementService extends IService<Announcement> {
      * @return
      */
     QueryWrapper<Announcement> getQueryWrapper(AnnouncementQueryRequest announcementQueryRequest);
+
+    QueryWrapper<Announcement> getManagementQuery(AnnouncementQueryRequest request);
 
     /**
      * 获取通知封装

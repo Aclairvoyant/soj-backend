@@ -1,0 +1,22 @@
+# 轻量运行时镜像（搭配 ./deploy.sh --local-build 使用宿主机已构建的 target/*.jar）
+ARG JAVA_RUNTIME_IMAGE=eclipse-temurin:25-jdk-alpine
+FROM ${JAVA_RUNTIME_IMAGE}
+RUN apk add --no-cache tzdata \
+    && ln -snf /usr/share/zoneinfo/Asia/Shanghai /etc/localtime \
+    && echo Asia/Shanghai > /etc/timezone
+
+WORKDIR /app
+
+ENV TZ=Asia/Shanghai \
+    SERVER_PORT=8081 \
+    SPRING_PROFILES_ACTIVE=prod \
+    JAVA_OPTS="-Xms256m -Xmx512m -XX:+UseZGC"
+
+COPY target/soj-backend-*.jar /app/app.jar
+
+EXPOSE 8081
+
+HEALTHCHECK --interval=15s --timeout=5s --start-period=45s --retries=5 \
+    CMD wget -qO- "http://127.0.0.1:${SERVER_PORT}/api/health" > /dev/null || exit 1
+
+ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -jar /app/app.jar"]

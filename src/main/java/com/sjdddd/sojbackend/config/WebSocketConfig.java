@@ -26,6 +26,7 @@ public class WebSocketConfig implements WebSocketConfigurer {
      * 注意：@ServerEndpoint路径不受servlet context-path影响
      */
     @Bean
+    @org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication(type = org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication.Type.SERVLET)
     public ServerEndpointExporter serverEndpointExporter() {
         return new ServerEndpointExporter();
     }

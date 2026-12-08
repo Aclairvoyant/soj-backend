@@ -3,32 +3,32 @@
     {
       "name": "cos.client.accessKey",
       "type": "java.lang.String",
-      "description": "Description for cos.client.accessKey."
+      "description": "Tencent COS access key."
     },
     {
       "name": "cos.client.secretKey",
       "type": "java.lang.String",
-      "description": "Description for cos.client.secretKey."
+      "description": "Tencent COS secret key."
     },
     {
       "name": "cos.client.region",
       "type": "java.lang.String",
-      "description": "Description for cos.client.region."
+      "description": "Tencent COS region."
     },
     {
       "name": "cos.client.bucket",
       "type": "java.lang.String",
-      "description": "Description for cos.client.bucket."
+      "description": "Tencent COS bucket."
     },
     {
-      "name": "wx.open.appId",
+      "name": "sandbox.auth-secret",
       "type": "java.lang.String",
-      "description": "Description for wx.open.appId."
+      "description": "Shared secret for authenticating internal sandbox and judge node requests."
     },
     {
-      "name": "wx.open.appSecret",
+      "name": "codesandbox.remote-url",
       "type": "java.lang.String",
-      "description": "Description for wx.open.appSecret."
+      "description": "Remote code sandbox executeCode endpoint URL."
     }
   ]
 }

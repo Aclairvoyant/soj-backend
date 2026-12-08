@@ -2,7 +2,7 @@ package com.sjdddd.sojbackend.service.impl;
 
 import cn.hutool.json.JSONUtil;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
-import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
 import com.sjdddd.sojbackend.common.ErrorCode;
 import com.sjdddd.sojbackend.common.ResultUtils;
 import com.sjdddd.sojbackend.exception.BusinessException;
@@ -19,7 +19,7 @@ import com.sjdddd.sojbackend.service.QuestionSubmitService;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 
-import javax.annotation.Resource;
+import jakarta.annotation.Resource;
 import java.util.HashMap;
 
 /**
@@ -45,29 +45,23 @@ public class QuestionSolveServiceImpl extends ServiceImpl<QuestionSolveMapper, Q
 
     @Override
     public boolean createQuestionSolve(QuestionSolve questionSolve) {
-        Long questionId = questionSolve.getQuestionId();
-        Long userId = questionSolve.getUserId();
-
-        // 检查是否已经解决过该题目
-        int count = (int) this.count(new QueryWrapper<QuestionSolve>()
-                .eq("questionId", questionId)
-                .eq("userId", userId));
-        if (count > 0) {
-//            throw new BusinessException(ErrorCode.OPERATION_ERROR, "已经解决过该题目");
+        try {
+            if (!save(questionSolve)) throw new BusinessException(ErrorCode.OPERATION_ERROR, "写入解题记录失败");
+            return true;
+        } catch (org.springframework.dao.DuplicateKeyException conflict) {
+            if (conflict.getMostSpecificCause().getMessage() == null ||
+                    !conflict.getMostSpecificCause().getMessage().contains("uq_solve_active")) throw conflict;
             return false;
         }
-
-        return this.save(questionSolve);
     }
 
     @Override
     public void updateQuestionSolvedCount(Long questionId) {
-        Question question = questionMapper.selectById(questionId);
-        if (question == null) {
+        int changed = questionMapper.update(new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<Question>()
+                .eq("id", questionId).setSql("acceptedNum = acceptedNum + 1"));
+        if (changed == 0) {
             throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "题目信息不存在");
         }
-        question.setAcceptedNum(question.getAcceptedNum() + 1);
-        questionMapper.updateById(question);
     }
 
     @Override
@@ -76,9 +70,10 @@ public class QuestionSolveServiceImpl extends ServiceImpl<QuestionSolveMapper, Q
         //1、获取用户提交了多少次
         long commitCount = questionSubmitService.count(new QueryWrapper<QuestionSubmit>().eq("userId", id));
         //2、获取该用户已经提交通过的题目数
-        long questionSolveCount = questionSolveService.count(new QueryWrapper<QuestionSolve>().eq("userId", id));
+        long questionSolveCount = questionSolveService.count(new QueryWrapper<QuestionSolve>().eq("userId", id)
+                .inSql("questionId", com.sjdddd.sojbackend.service.PracticeQuestions.IDS));
         //3、获取总题量
-        long questionCount = questionService.count();
+        long questionCount = questionService.count(com.sjdddd.sojbackend.service.PracticeQuestions.scope(new QueryWrapper<Question>()));
 //        HashMap<String, Long> hashMap = new HashMap<>();
 //        hashMap.put("commitCount", commitCount);
 //        hashMap.put("questionSolveCount", questionSolveCount);

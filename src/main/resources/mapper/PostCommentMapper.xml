@@ -22,13 +22,26 @@
     </sql>
     <select id="getPostComment" resultType="com.sjdddd.sojbackend.model.vo.PostCommentVO">
         select
-        pc.*,
-        u.userName,u.userAvatar
+            pc.id,
+            pc.postId,
+            pc.userId,
+            pc.parentId,
+            pc.content,
+            pc.createTime,
+            pc.updateTime,
+            u.userName,
+            u.userAvatar,
+            ppc.userId as replyToUserId,
+            pu.userName as replyToUserName
         from post_comment pc
         left join user u
             on pc.userId = u.id
+        left join post_comment ppc
+            on pc.parentId = ppc.id and ppc.isDelete = 0
+        left join user pu
+            on ppc.userId = pu.id
         where pc.postId = #{postId}
-        and pc.isDelete = 0
-        order by pc.createTime
+          and pc.isDelete = 0
+        order by pc.createTime asc, pc.id asc
     </select>
 </mapper>

@@ -20,6 +20,9 @@ public class UserAddRequest implements Serializable {
      * 账号
      */
     private String userAccount;
+    private String email;
+    @lombok.ToString.Exclude
+    private String userPassword;
 
     /**
      * 用户头像

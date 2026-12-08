@@ -12,6 +12,10 @@ import java.util.List;
  */
 public interface ProblemSetQuestionMapper extends BaseMapper<ProblemSetQuestion> {
     
+    List<com.sjdddd.sojbackend.model.entity.Question> practiceQuestions(@Param("setId") Long setId);
+    com.sjdddd.sojbackend.service.ProblemSetStatService.ProblemSetProgressStat practiceProgress(
+            @Param("setId") Long setId, @Param("userId") Long userId);
+
     /**
      * 根据题目ID查询包含该题目的所有题单ID
      * @param questionId 题目ID

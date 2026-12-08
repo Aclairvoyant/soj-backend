@@ -7,16 +7,20 @@ import com.sjdddd.sojbackend.model.entity.ContestRegistration;
 import com.sjdddd.sojbackend.service.ContestRegistrationService;
 import com.sjdddd.sojbackend.service.ContestService;
 import com.sjdddd.sojbackend.service.WebSocketService;
+import com.sjdddd.sojbackend.websocket.ContestWebSocketHandler;
+import tools.jackson.databind.json.JsonMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-import javax.annotation.Resource;
+import jakarta.annotation.Resource;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 比赛通知定时任务
@@ -34,6 +38,21 @@ public class ContestNotificationScheduler {
     @Resource
     private WebSocketService webSocketService;
 
+    // WebSocket sessions are local to this process. Each gateway notifies its own audience once.
+    private record Reminder(Long contestId, String type, long scheduled, Long recipient) {}
+    private final Set<Reminder> delivered = ConcurrentHashMap.newKeySet();
+
+    private void notifyOnline(Long contestId, String type, Date scheduled, Set<Long> recipients,
+                              Map<String, Object> notification) {
+        String message = JsonMapper.shared().writeValueAsString(
+                ContestWebSocketHandler.createMessage("contest_notification", "success", notification));
+        for (Long userId : recipients) {
+            if (delivered.add(new Reminder(contestId, type, scheduled.getTime(), userId))) {
+                webSocketService.sendToUser(contestId, userId, message);
+            }
+        }
+    }
+
     /**
      * 每分钟检查是否需要发送比赛开始提醒
      */
@@ -41,6 +60,7 @@ public class ContestNotificationScheduler {
     public void sendContestStartReminder() {
         try {
             Date now = new Date();
+            delivered.removeIf(reminder -> reminder.scheduled() < now.getTime());
             Calendar calendar = Calendar.getInstance();
             calendar.setTime(now);
             calendar.add(Calendar.MINUTE, 15); // 15分钟后开始的比赛
@@ -71,13 +91,10 @@ public class ContestNotificationScheduler {
                 notification.put("startTime", contest.getStartTime());
                 notification.put("message", "比赛即将在15分钟内开始，请做好准备！");
                 
-                for (ContestRegistration registration : registrations) {
-                    webSocketService.sendToUser(contest.getId(), registration.getUserId(), 
-                            notification.toString());
-                }
-                
-                log.info("已发送比赛开始提醒: contestId={}, 通知用户数={}", 
-                        contest.getId(), registrations.size());
+                Set<Long> online = webSocketService.getOnlineContestUsers(contest.getId());
+                Set<Long> recipients = registrations.stream().map(ContestRegistration::getUserId)
+                        .filter(online::contains).collect(java.util.stream.Collectors.toSet());
+                notifyOnline(contest.getId(), "start", contest.getStartTime(), recipients, notification);
             }
             
         } catch (Exception e) {
@@ -92,6 +109,7 @@ public class ContestNotificationScheduler {
     public void sendContestEndReminder() {
         try {
             Date now = new Date();
+            delivered.removeIf(reminder -> reminder.scheduled() < now.getTime());
             Calendar calendar = Calendar.getInstance();
             calendar.setTime(now);
             calendar.add(Calendar.MINUTE, 30); // 30分钟后结束的比赛
@@ -114,9 +132,8 @@ public class ContestNotificationScheduler {
                 notification.put("endTime", contest.getEndTime());
                 notification.put("message", "比赛即将在30分钟内结束，请抓紧时间！");
                 
-                webSocketService.pushContestNotification(contest.getId(), notification);
-                
-                log.info("已发送比赛结束提醒: contestId={}", contest.getId());
+                notifyOnline(contest.getId(), "end", contest.getEndTime(),
+                        webSocketService.getOnlineContestUsers(contest.getId()), notification);
             }
             
         } catch (Exception e) {

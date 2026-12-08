@@ -1,6 +1,6 @@
 package com.sjdddd.sojbackend.service;
 
-import com.baomidou.mybatisplus.extension.service.IService;
+import com.baomidou.mybatisplus.spring.service.IService;
 import com.sjdddd.sojbackend.model.entity.ContestRegistration;
 import com.sjdddd.sojbackend.model.vo.contest.ContestRegistrationVO;
 

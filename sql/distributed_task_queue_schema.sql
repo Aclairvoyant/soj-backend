@@ -1,0 +1,2 @@
+-- 已废弃：请执行 sql/distributed_judge_schema.sql 和 sql/migrate_distributed_camelcase.sql。
+-- 本文件保留作历史入口说明，不再执行任何 DDL。

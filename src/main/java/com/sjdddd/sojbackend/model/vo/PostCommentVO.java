@@ -24,6 +24,11 @@ public class PostCommentVO implements Serializable {
     private Long postId;
 
     /**
+     * 创建用户 id
+     */
+    private Long userId;
+
+    /**
      * 评论内容
      */
     private String content;
@@ -53,6 +58,16 @@ public class PostCommentVO implements Serializable {
      * 用户头像
      */
     private String userAvatar;
+
+    /**
+     * 被回复的用户 id（子评论有值）
+     */
+    private Long replyToUserId;
+
+    /**
+     * 被回复的用户名字（子评论有值）
+     */
+    private String replyToUserName;
 
 
     /**

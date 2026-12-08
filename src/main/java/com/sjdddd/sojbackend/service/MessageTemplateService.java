@@ -1,6 +1,6 @@
 package com.sjdddd.sojbackend.service;
 
-import com.baomidou.mybatisplus.extension.service.IService;
+import com.baomidou.mybatisplus.spring.service.IService;
 import com.sjdddd.sojbackend.model.entity.MessageTemplate;
 import com.sjdddd.sojbackend.model.entity.UnifiedMessage;
 import com.sjdddd.sojbackend.model.enums.MessageType;

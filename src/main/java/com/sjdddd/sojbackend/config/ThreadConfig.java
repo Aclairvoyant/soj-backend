@@ -17,10 +17,10 @@ public class ThreadConfig {
     private static final Integer maxSize = 200;
     private static final Integer keepAliveTime = 10;
 
-    @Bean
+    @Bean(destroyMethod = "shutdown")
     public ThreadPoolExecutor threadPoolExecutor() {
         return new ThreadPoolExecutor(coreSize, maxSize, keepAliveTime, TimeUnit.SECONDS,
-                new LinkedBlockingDeque<>(100000), Executors.defaultThreadFactory(),
+                new LinkedBlockingDeque<>(1000), Executors.defaultThreadFactory(),
                 new ThreadPoolExecutor.AbortPolicy());
     }
 }
